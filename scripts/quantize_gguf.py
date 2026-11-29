@@ -62,11 +62,16 @@ BARTOWSKI_QUANTS = [
     "Q6_K_L", "Q6_K",
     "Q5_K_L", "Q5_K_M", "Q5_K_S",
     "Q4_K_L", "Q4_K_M", "Q4_K_S",
-    "IQ4_NL", "IQ4_XS",
-    "Q3_K_XL", "IQ3_M", "Q3_K_L", "Q3_K_M", "Q3_K_S", "IQ3_XS", "IQ3_XXS",
+    "IQ4_XS",
+    "IQ3_M", "Q3_K_L", "Q3_K_M", "IQ3_XS", "IQ3_XXS",
     "Q2_K_L",
-    "IQ2_M", "IQ2_S", "IQ2_XS",
+    "IQ2_M", "IQ2_XS",
 ]
+# Owner 2026-11-29: IQ4_NL, Q3_K_XL, Q3_K_S and IQ2_S are no longer in the default ladder of a NEW model (on the
+# Omnimerge-v6 K-FAC ladder each sits next to a tier that is as good or better at the same size or smaller:
+# IQ4_NL vs IQ4_XS, Q3_K_XL vs Q3_K_L / Q3_K_M, Q3_K_S vs IQ3_XXS, IQ2_S vs IQ2_XS). Still buildable via --only
+# (OPT_IN_QUANTS); models already published with them keep them.
+DROPPED_FROM_DEFAULT = ["IQ4_NL", "Q3_K_XL", "Q3_K_S", "IQ2_S"]
 
 # ContribDynamic (CD) quants in the DEFAULT sweep: per-layer dynamic
 # quantization based on expert contribution analysis. Important layers get
@@ -141,7 +146,7 @@ BONSAI2_FTYPE = {"PQ2_0": 141, "PTQ1_0": 143}
 # (rather than deleting it outright) preserves the ability to reproduce older
 # studies and to test these tiers on different model families where they may
 # behave differently (e.g. dense models tolerate 2-bit better than MoE prunes).
-OPT_IN_QUANTS = [
+OPT_IN_QUANTS = DROPPED_FROM_DEFAULT + [
     "Q2_K", "CD-Q2_K", "IQ2_XXS",
     # CD-IQ3_K_M / CD-IQ2_K: KNOWN-BROKEN on Gemma 4 MoE + the current llama.cpp
     # --tensor-type-file parser (bug-433: IQ3_M/IQ3_XS/IQ2_M are ftype-mixes,
