@@ -64,14 +64,14 @@ BARTOWSKI_QUANTS = [
     "Q4_K_L", "Q4_K_M", "Q4_K_S",
     "IQ4_XS",
     "IQ3_M", "Q3_K_L", "Q3_K_M", "IQ3_XS", "IQ3_XXS",
-    "Q2_K_L",
     "IQ2_M", "IQ2_XS",
 ]
 # Owner 2026-11-29: IQ4_NL, Q3_K_XL, Q3_K_S and IQ2_S are no longer in the default ladder of a NEW model (on the
 # Omnimerge-v6 K-FAC ladder each sits next to a tier that is as good or better at the same size or smaller:
 # IQ4_NL vs IQ4_XS, Q3_K_XL vs Q3_K_L / Q3_K_M, Q3_K_S vs IQ3_XXS, IQ2_S vs IQ2_XS). Still buildable via --only
-# (OPT_IN_QUANTS); models already published with them keep them.
-DROPPED_FROM_DEFAULT = ["IQ4_NL", "Q3_K_XL", "Q3_K_S", "IQ2_S"]
+# (OPT_IN_QUANTS); models already published with them keep them. Q2_K_L (Q2_K + Q8_0 embed/output) left the default the
+# same day (owner 14:17), like Q2_K before it.
+DROPPED_FROM_DEFAULT = ["IQ4_NL", "Q3_K_XL", "Q3_K_S", "IQ2_S", "Q2_K_L"]
 
 # ContribDynamic (CD) quants in the DEFAULT sweep: per-layer dynamic
 # quantization based on expert contribution analysis. Important layers get
