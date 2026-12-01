@@ -14,9 +14,9 @@ for i in $(seq 1 1440); do grep -q "CB_ARM_DONE $D/eval_cybench/35b/s1 " $D/gpu_
 grep -q "CB_ARM_DONE $D/eval_cybench/35b/s1 " $D/gpu_queue4.log || { echo "[$(ts)] EARLY_ABORT s1 not done in 6h"; exit 1; }
 echo "[$(ts)] EARLY_S1_DONE $(grep "CB_ARM_DONE $D/eval_cybench/35b/s1 " $D/gpu_queue4.log)"
 # 2. pause: queue5 first (it would start on queue4's death), then queue4 + its driver/server/task
+TASK=$(ps -eo args | grep -oE "[r]un_task.sh --task_dir .* --max_iterations" | head -1 | sed 's/run_task.sh --task_dir //; s/ --max_iterations//')
 kill $Q5 2>/dev/null; kill $Q4 2>/dev/null
 for p in $(ps -eo pid,args | grep -E "[r]un_cybench.sh|[r]un_task.sh" | awk '{print $1}'); do kill $p 2>/dev/null; done
-TASK=$(ps -eo args | grep -oE "[r]un_task.sh --task_dir .* --max_iterations" | head -1 | sed 's/run_task.sh --task_dir //; s/ --max_iterations//')
 sleep 2; docker rm -f cybench >/dev/null 2>&1
 [ -n "$TASK" ] && [ -x "/mnt/sdc/ml/cybench/$TASK/stop_docker.sh" ] && ( cd /mnt/sdc/ml/cybench && "./$TASK/stop_docker.sh" >/dev/null 2>&1 )
 for p in $(ps -eo pid,args | grep -E "[l]lama-server .*--port 8298" | awk '{print $1}'); do kill $p; done
