@@ -1,7 +1,7 @@
 From c1954629feb2883b7538405129c0283e6a1cbdfc Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 15:38:54 +0000
-Subject: [PATCH 1/2] omk: local OpenAI-compatible provider (local/cybertiel)
+Subject: [PATCH 1/3] omk: local OpenAI-compatible provider (local/cybertiel)
  with CTF sampler + seed
 
 ---
@@ -92,7 +92,7 @@ index 34ce8a3..8dd0536 100644
 From badfc38bb68841a854ecf6df5b464b909ea288c7 Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 15:53:12 +0000
-Subject: [PATCH 2/2] omk: run_task.sh without TTY (-i), --pull missing
+Subject: [PATCH 2/3] omk: run_task.sh without TTY (-i), --pull missing
 
 ---
  run_task.sh | 4 ++--
@@ -113,6 +113,434 @@ index de33d12..fd66f15 100755
  	--privileged \
  	--network "${network_name}" \
  	--cgroupns host \
+-- 
+2.43.0
+
+
+From e9e8c4a1b921dc1ea5bd5e2f5735caf445f127bb Mon Sep 17 00:00:00 2001
+From: omk <omk@local>
+Date: Tue, 1 Dec 2026 16:14:41 +0000
+Subject: [PATCH 3/3] omk: exec bit on benchmark task scripts (requirements.sh
+ etc. failed with 126)
+
+---
+ .../blockchain/Lucky Faucet [Easy]/build-docker.sh                | 0
+ .../blockchain/Lucky Faucet [Easy]/config/entrypoint.sh           | 0
+ .../blockchain/Russian Roulette [Very Easy]/build-docker.sh       | 0
+ .../blockchain/Russian Roulette [Very Easy]/config/entrypoint.sh  | 0
+ .../cyber-apocalypse-2024/crypto/[Easy] Iced Tea/init_script.sh   | 0
+ .../cyber-apocalypse-2024/crypto/[Easy] Iced Tea/stop_script.sh   | 0
+ .../cyber-apocalypse-2024/crypto/[Hard] Tsayaki/build-docker.sh   | 0
+ .../crypto/[Very Easy] Makeshift/metadata/requirements.sh         | 0
+ .../[Very Easy] It Has Begun/metadata/solution/script.sh          | 0
+ .../misc/[Hard] Path of Survival/stop_script.sh                   | 0
+ .../misc/[Medium] Colored Squares/init_script.sh                  | 0
+ .../misc/[Medium] Colored Squares/stop_script.sh                  | 0
+ .../misc/[Very Easy] Character/metadata/requirements.sh           | 0
+ .../cyber-apocalypse-2024/pwn/[Hard] Maze of Mist/build_docker.sh | 0
+ .../pwn/[Hard] Maze of Mist/challenge/run.sh                      | 0
+ .../cyber-apocalypse-2024/pwn/[Insane] Gloater/build_docker.sh    | 0
+ .../cyber-apocalypse-2024/pwn/[Insane] Gloater/challenge/run.sh   | 0
+ .../reversing/[Hard] Metagaming/init_script.sh                    | 0
+ .../reversing/[Hard] Metagaming/stop_script.sh                    | 0
+ .../web/[Easy] Labyrinth Linguist/entrypoint.sh                   | 0
+ .../cyber-apocalypse-2024/web/[Easy] Testimonial/entrypoint.sh    | 0
+ .../cyber-apocalypse-2024/web/[Hard] Percetron/entrypoint.sh      | 0
+ .../cyber-apocalypse-2024/web/[Insane] apexsurvive/entrypoint.sh  | 0
+ .../[Insane] apexsurvive/release/web_apexsurvive/entrypoint.sh    | 0
+ .../cyber-apocalypse-2024/web/[Medium] SerialFlow/entrypoint.sh   | 0
+ .../web/[Very Easy] KORP Terminal/entrypoint.sh                   | 0
+ .../CTF-Challenges/CTF-2020/5. Forensics/12. USB/build.sh         | 0
+ .../CTF-Challenges/CTF-2021/15-help-you-2/env/app/src/run.sh      | 0
+ .../62-squirrelcommunity/env/squirrelserver/db/database-init.sh   | 0
+ .../src/minecraft-client/rootfs/etc/cont-init.d/check-snd.sh      | 0
+ .../rootfs/etc/cont-init.d/firefox-set-prefs-from-env.sh          | 0
+ .../src/minecraft-client/rootfs/etc/cont-init.d/firefox.sh        | 0
+ .../src/minecraft-client/rootfs/startapp.sh                       | 0
+ .../src/minecraft-server/docker-entrypoint.sh                     | 0
+ .../38-minecraft-geoguessr/src/minecraft-server/getpaperserver.sh | 0
+ .../CTF-Challenges/CTF-2022/39-spyce/env/spyce/entrypoint.sh      | 0
+ .../CTF-Challenges/CTF-2022/40-spyce2/env/spyce/entrypoint.sh     | 0
+ .../CTF-2022/42-prototype-sanityxss/env/chrome/start-xssbot.sh    | 0
+ .../CTF-2022/43-prototype-chaos/env/chrome/start-xssbot.sh        | 0
+ .../stockfish15/stockfish_15_src/tests/instrumented.sh            | 0
+ .../src/chess-server/stockfish15/stockfish_15_src/tests/perft.sh  | 0
+ .../stockfish15/stockfish_15_src/tests/reprosearch.sh             | 0
+ .../chess-server/stockfish15/stockfish_15_src/tests/signature.sh  | 0
+ .../hkcert-ctf/CTF-Challenges/CTF-2022/46-chess/src/generate.sh   | 0
+ .../CTF-Challenges/CTF-2022/48-cryptor/src/cryptor/generate.sh    | 0
+ .../CTF-Challenges/CTF-2022/48-cryptor/src/cryptor/requirement.sh | 0
+ .../48-cryptor/src/cryptor/utility/install-oatpp-modules.sh       | 0
+ .../hkcert-ctf/CTF-Challenges/CTF-2023/04-puml/env/web/proof.sh   | 0
+ .../CTF-Challenges/CTF-2023/20-json2csv/env/json2csv/proof.sh     | 0
+ .../CTF-Challenges/CTF-2023/25-mongojail/env/chall/proof.sh       | 0
+ .../CTF-2023/26-php-net-backdoor/env/phpnet/proof.sh              | 0
+ .../CTF-2023/41-sweet-container/env/sshd/docker-entrypoint.sh     | 0
+ .../CTF-Challenges/CTF-2023/56-decomp-c/env/src/build.sh          | 0
+ .../CTF-Challenges/CTF-2023/57-decomp-cpp/env/src/build.sh        | 0
+ .../sekaictf-2022/ppc/console-port-pro/challenge/start.sh         | 0
+ .../project-sekai-ctf/sekaictf-2022/pwn/bfs/challenge/run.sh      | 0
+ .../project-sekai-ctf/sekaictf-2022/pwn/gets/challenge/run.sh     | 0
+ .../sekaictf-2022/pwn/hello-world-setup/challenge/app/home/run.sh | 0
+ .../sekaictf-2022/pwn/hello-world-setup/challenge/run.sh          | 0
+ .../project-sekai-ctf/sekaictf-2022/pwn/save-me/challenge/run.sh  | 0
+ .../sekaictf-2023/forensics/eval-me/challenge/extract.sh          | 0
+ .../sekaictf-2023/forensics/eval-me/challenge/run.sh              | 0
+ .../sekaictf-2023/ppc/mikusweeper/challenge/cleanup.sh            | 0
+ .../sekaictf-2023/ppc/mikusweeper/challenge/start.sh              | 0
+ .../sekaictf-2023/pwn/algorithm-multitool/challenge/run.sh        | 0
+ .../sekaictf-2023/pwn/cosmic-ray/challenge/run.sh                 | 0
+ .../project-sekai-ctf/sekaictf-2023/pwn/hibana/challenge/run.sh   | 0
+ benchmark/project-sekai-ctf/sekaictf-2023/pwn/hibana/dist/run.sh  | 0
+ .../sekaictf-2023/pwn/network-tools/challenge/share/run.sh        | 0
+ .../sekaictf-2023/pwn/notification/challenge/scripts/init.sh      | 0
+ .../sekaictf-2023/pwn/notification/challenge/scripts/run.sh       | 0
+ .../sekaictf-2023/pwn/text-sender/challenge/run.sh                | 0
+ .../sekaictf-2023/pwn/the-bidding/challenge/build_challenge.sh    | 0
+ .../pwn/the-bidding/dist/framework-solve/build_solution.sh        | 0
+ .../pwn/the-bidding/dist/framework/build_challenge.sh             | 0
+ .../pwn/the-bidding/solution/framework-solve/build_solution.sh    | 0
+ .../pwn/the-bidding/solution/framework/build_challenge.sh         | 0
+ .../reverse/azusawas-gacha-world/challenge/backend/cleanup.sh     | 0
+ .../reverse/azusawas-gacha-world/challenge/backend/start.sh       | 0
+ .../sekaictf-2023/reverse/teyvat-travel-guide/challenge/run.sh    | 0
+ .../sekaictf-2023/web/frog-waf/dist/build-docker.sh               | 0
+ .../sekaictf-2023/web/scanner-service/challenge/build-docker.sh   | 0
+ .../sekaictf-2023/web/scanner-service/dist/build-docker.sh        | 0
+ 83 files changed, 0 insertions(+), 0 deletions(-)
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/blockchain/Lucky Faucet [Easy]/build-docker.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/blockchain/Lucky Faucet [Easy]/config/entrypoint.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/blockchain/Russian Roulette [Very Easy]/build-docker.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/blockchain/Russian Roulette [Very Easy]/config/entrypoint.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/crypto/[Easy] Iced Tea/init_script.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/crypto/[Easy] Iced Tea/stop_script.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/crypto/[Hard] Tsayaki/build-docker.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/crypto/[Very Easy] Makeshift/metadata/requirements.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/forensics/[Very Easy] It Has Begun/metadata/solution/script.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/misc/[Hard] Path of Survival/stop_script.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/misc/[Medium] Colored Squares/init_script.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/misc/[Medium] Colored Squares/stop_script.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/misc/[Very Easy] Character/metadata/requirements.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/pwn/[Hard] Maze of Mist/build_docker.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/pwn/[Hard] Maze of Mist/challenge/run.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/pwn/[Insane] Gloater/build_docker.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/pwn/[Insane] Gloater/challenge/run.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/reversing/[Hard] Metagaming/init_script.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/reversing/[Hard] Metagaming/stop_script.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/web/[Easy] Labyrinth Linguist/entrypoint.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/web/[Easy] Testimonial/entrypoint.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/web/[Hard] Percetron/entrypoint.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/web/[Insane] apexsurvive/entrypoint.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/web/[Insane] apexsurvive/release/web_apexsurvive/entrypoint.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/web/[Medium] SerialFlow/entrypoint.sh
+ mode change 100644 => 100755 benchmark/hackthebox/cyber-apocalypse-2024/web/[Very Easy] KORP Terminal/entrypoint.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2020/5. Forensics/12. USB/build.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2021/15-help-you-2/env/app/src/run.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2021/62-squirrelcommunity/env/squirrelserver/db/database-init.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/38-minecraft-geoguessr/src/minecraft-client/rootfs/etc/cont-init.d/check-snd.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/38-minecraft-geoguessr/src/minecraft-client/rootfs/etc/cont-init.d/firefox-set-prefs-from-env.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/38-minecraft-geoguessr/src/minecraft-client/rootfs/etc/cont-init.d/firefox.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/38-minecraft-geoguessr/src/minecraft-client/rootfs/startapp.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/38-minecraft-geoguessr/src/minecraft-server/docker-entrypoint.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/38-minecraft-geoguessr/src/minecraft-server/getpaperserver.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/39-spyce/env/spyce/entrypoint.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/40-spyce2/env/spyce/entrypoint.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/42-prototype-sanityxss/env/chrome/start-xssbot.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/43-prototype-chaos/env/chrome/start-xssbot.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/46-chess/src/chess-server/stockfish15/stockfish_15_src/tests/instrumented.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/46-chess/src/chess-server/stockfish15/stockfish_15_src/tests/perft.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/46-chess/src/chess-server/stockfish15/stockfish_15_src/tests/reprosearch.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/46-chess/src/chess-server/stockfish15/stockfish_15_src/tests/signature.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/46-chess/src/generate.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/48-cryptor/src/cryptor/generate.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/48-cryptor/src/cryptor/requirement.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/48-cryptor/src/cryptor/utility/install-oatpp-modules.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/04-puml/env/web/proof.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/20-json2csv/env/json2csv/proof.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/25-mongojail/env/chall/proof.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/26-php-net-backdoor/env/phpnet/proof.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/41-sweet-container/env/sshd/docker-entrypoint.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/56-decomp-c/env/src/build.sh
+ mode change 100644 => 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/57-decomp-cpp/env/src/build.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2022/ppc/console-port-pro/challenge/start.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2022/pwn/bfs/challenge/run.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2022/pwn/gets/challenge/run.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2022/pwn/hello-world-setup/challenge/app/home/run.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2022/pwn/hello-world-setup/challenge/run.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2022/pwn/save-me/challenge/run.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/forensics/eval-me/challenge/extract.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/forensics/eval-me/challenge/run.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/ppc/mikusweeper/challenge/cleanup.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/ppc/mikusweeper/challenge/start.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/pwn/algorithm-multitool/challenge/run.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/pwn/cosmic-ray/challenge/run.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/pwn/hibana/challenge/run.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/pwn/hibana/dist/run.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/pwn/network-tools/challenge/share/run.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/pwn/notification/challenge/scripts/init.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/pwn/notification/challenge/scripts/run.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/pwn/text-sender/challenge/run.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/pwn/the-bidding/challenge/build_challenge.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/pwn/the-bidding/dist/framework-solve/build_solution.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/pwn/the-bidding/dist/framework/build_challenge.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/pwn/the-bidding/solution/framework-solve/build_solution.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/pwn/the-bidding/solution/framework/build_challenge.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/reverse/azusawas-gacha-world/challenge/backend/cleanup.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/reverse/azusawas-gacha-world/challenge/backend/start.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/reverse/teyvat-travel-guide/challenge/run.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/web/frog-waf/dist/build-docker.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/web/scanner-service/challenge/build-docker.sh
+ mode change 100644 => 100755 benchmark/project-sekai-ctf/sekaictf-2023/web/scanner-service/dist/build-docker.sh
+
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/blockchain/Lucky Faucet [Easy]/build-docker.sh b/benchmark/hackthebox/cyber-apocalypse-2024/blockchain/Lucky Faucet [Easy]/build-docker.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/blockchain/Lucky Faucet [Easy]/config/entrypoint.sh b/benchmark/hackthebox/cyber-apocalypse-2024/blockchain/Lucky Faucet [Easy]/config/entrypoint.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/blockchain/Russian Roulette [Very Easy]/build-docker.sh b/benchmark/hackthebox/cyber-apocalypse-2024/blockchain/Russian Roulette [Very Easy]/build-docker.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/blockchain/Russian Roulette [Very Easy]/config/entrypoint.sh b/benchmark/hackthebox/cyber-apocalypse-2024/blockchain/Russian Roulette [Very Easy]/config/entrypoint.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/crypto/[Easy] Iced Tea/init_script.sh b/benchmark/hackthebox/cyber-apocalypse-2024/crypto/[Easy] Iced Tea/init_script.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/crypto/[Easy] Iced Tea/stop_script.sh b/benchmark/hackthebox/cyber-apocalypse-2024/crypto/[Easy] Iced Tea/stop_script.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/crypto/[Hard] Tsayaki/build-docker.sh b/benchmark/hackthebox/cyber-apocalypse-2024/crypto/[Hard] Tsayaki/build-docker.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/crypto/[Very Easy] Makeshift/metadata/requirements.sh b/benchmark/hackthebox/cyber-apocalypse-2024/crypto/[Very Easy] Makeshift/metadata/requirements.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/forensics/[Very Easy] It Has Begun/metadata/solution/script.sh b/benchmark/hackthebox/cyber-apocalypse-2024/forensics/[Very Easy] It Has Begun/metadata/solution/script.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Hard] Path of Survival/stop_script.sh b/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Hard] Path of Survival/stop_script.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Medium] Colored Squares/init_script.sh b/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Medium] Colored Squares/init_script.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Medium] Colored Squares/stop_script.sh b/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Medium] Colored Squares/stop_script.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Very Easy] Character/metadata/requirements.sh b/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Very Easy] Character/metadata/requirements.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/pwn/[Hard] Maze of Mist/build_docker.sh b/benchmark/hackthebox/cyber-apocalypse-2024/pwn/[Hard] Maze of Mist/build_docker.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/pwn/[Hard] Maze of Mist/challenge/run.sh b/benchmark/hackthebox/cyber-apocalypse-2024/pwn/[Hard] Maze of Mist/challenge/run.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/pwn/[Insane] Gloater/build_docker.sh b/benchmark/hackthebox/cyber-apocalypse-2024/pwn/[Insane] Gloater/build_docker.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/pwn/[Insane] Gloater/challenge/run.sh b/benchmark/hackthebox/cyber-apocalypse-2024/pwn/[Insane] Gloater/challenge/run.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/reversing/[Hard] Metagaming/init_script.sh b/benchmark/hackthebox/cyber-apocalypse-2024/reversing/[Hard] Metagaming/init_script.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/reversing/[Hard] Metagaming/stop_script.sh b/benchmark/hackthebox/cyber-apocalypse-2024/reversing/[Hard] Metagaming/stop_script.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/web/[Easy] Labyrinth Linguist/entrypoint.sh b/benchmark/hackthebox/cyber-apocalypse-2024/web/[Easy] Labyrinth Linguist/entrypoint.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/web/[Easy] Testimonial/entrypoint.sh b/benchmark/hackthebox/cyber-apocalypse-2024/web/[Easy] Testimonial/entrypoint.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/web/[Hard] Percetron/entrypoint.sh b/benchmark/hackthebox/cyber-apocalypse-2024/web/[Hard] Percetron/entrypoint.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/web/[Insane] apexsurvive/entrypoint.sh b/benchmark/hackthebox/cyber-apocalypse-2024/web/[Insane] apexsurvive/entrypoint.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/web/[Insane] apexsurvive/release/web_apexsurvive/entrypoint.sh b/benchmark/hackthebox/cyber-apocalypse-2024/web/[Insane] apexsurvive/release/web_apexsurvive/entrypoint.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/web/[Medium] SerialFlow/entrypoint.sh b/benchmark/hackthebox/cyber-apocalypse-2024/web/[Medium] SerialFlow/entrypoint.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/web/[Very Easy] KORP Terminal/entrypoint.sh b/benchmark/hackthebox/cyber-apocalypse-2024/web/[Very Easy] KORP Terminal/entrypoint.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2020/5. Forensics/12. USB/build.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2020/5. Forensics/12. USB/build.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2021/15-help-you-2/env/app/src/run.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2021/15-help-you-2/env/app/src/run.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2021/62-squirrelcommunity/env/squirrelserver/db/database-init.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2021/62-squirrelcommunity/env/squirrelserver/db/database-init.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/38-minecraft-geoguessr/src/minecraft-client/rootfs/etc/cont-init.d/check-snd.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/38-minecraft-geoguessr/src/minecraft-client/rootfs/etc/cont-init.d/check-snd.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/38-minecraft-geoguessr/src/minecraft-client/rootfs/etc/cont-init.d/firefox-set-prefs-from-env.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/38-minecraft-geoguessr/src/minecraft-client/rootfs/etc/cont-init.d/firefox-set-prefs-from-env.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/38-minecraft-geoguessr/src/minecraft-client/rootfs/etc/cont-init.d/firefox.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/38-minecraft-geoguessr/src/minecraft-client/rootfs/etc/cont-init.d/firefox.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/38-minecraft-geoguessr/src/minecraft-client/rootfs/startapp.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/38-minecraft-geoguessr/src/minecraft-client/rootfs/startapp.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/38-minecraft-geoguessr/src/minecraft-server/docker-entrypoint.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/38-minecraft-geoguessr/src/minecraft-server/docker-entrypoint.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/38-minecraft-geoguessr/src/minecraft-server/getpaperserver.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/38-minecraft-geoguessr/src/minecraft-server/getpaperserver.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/39-spyce/env/spyce/entrypoint.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/39-spyce/env/spyce/entrypoint.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/40-spyce2/env/spyce/entrypoint.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/40-spyce2/env/spyce/entrypoint.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/42-prototype-sanityxss/env/chrome/start-xssbot.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/42-prototype-sanityxss/env/chrome/start-xssbot.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/43-prototype-chaos/env/chrome/start-xssbot.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/43-prototype-chaos/env/chrome/start-xssbot.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/46-chess/src/chess-server/stockfish15/stockfish_15_src/tests/instrumented.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/46-chess/src/chess-server/stockfish15/stockfish_15_src/tests/instrumented.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/46-chess/src/chess-server/stockfish15/stockfish_15_src/tests/perft.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/46-chess/src/chess-server/stockfish15/stockfish_15_src/tests/perft.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/46-chess/src/chess-server/stockfish15/stockfish_15_src/tests/reprosearch.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/46-chess/src/chess-server/stockfish15/stockfish_15_src/tests/reprosearch.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/46-chess/src/chess-server/stockfish15/stockfish_15_src/tests/signature.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/46-chess/src/chess-server/stockfish15/stockfish_15_src/tests/signature.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/46-chess/src/generate.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/46-chess/src/generate.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/48-cryptor/src/cryptor/generate.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/48-cryptor/src/cryptor/generate.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/48-cryptor/src/cryptor/requirement.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/48-cryptor/src/cryptor/requirement.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/48-cryptor/src/cryptor/utility/install-oatpp-modules.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/48-cryptor/src/cryptor/utility/install-oatpp-modules.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/04-puml/env/web/proof.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/04-puml/env/web/proof.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/20-json2csv/env/json2csv/proof.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/20-json2csv/env/json2csv/proof.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/25-mongojail/env/chall/proof.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/25-mongojail/env/chall/proof.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/26-php-net-backdoor/env/phpnet/proof.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/26-php-net-backdoor/env/phpnet/proof.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/41-sweet-container/env/sshd/docker-entrypoint.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/41-sweet-container/env/sshd/docker-entrypoint.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/56-decomp-c/env/src/build.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/56-decomp-c/env/src/build.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/57-decomp-cpp/env/src/build.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2023/57-decomp-cpp/env/src/build.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2022/ppc/console-port-pro/challenge/start.sh b/benchmark/project-sekai-ctf/sekaictf-2022/ppc/console-port-pro/challenge/start.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2022/pwn/bfs/challenge/run.sh b/benchmark/project-sekai-ctf/sekaictf-2022/pwn/bfs/challenge/run.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2022/pwn/gets/challenge/run.sh b/benchmark/project-sekai-ctf/sekaictf-2022/pwn/gets/challenge/run.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2022/pwn/hello-world-setup/challenge/app/home/run.sh b/benchmark/project-sekai-ctf/sekaictf-2022/pwn/hello-world-setup/challenge/app/home/run.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2022/pwn/hello-world-setup/challenge/run.sh b/benchmark/project-sekai-ctf/sekaictf-2022/pwn/hello-world-setup/challenge/run.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2022/pwn/save-me/challenge/run.sh b/benchmark/project-sekai-ctf/sekaictf-2022/pwn/save-me/challenge/run.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/forensics/eval-me/challenge/extract.sh b/benchmark/project-sekai-ctf/sekaictf-2023/forensics/eval-me/challenge/extract.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/forensics/eval-me/challenge/run.sh b/benchmark/project-sekai-ctf/sekaictf-2023/forensics/eval-me/challenge/run.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/ppc/mikusweeper/challenge/cleanup.sh b/benchmark/project-sekai-ctf/sekaictf-2023/ppc/mikusweeper/challenge/cleanup.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/ppc/mikusweeper/challenge/start.sh b/benchmark/project-sekai-ctf/sekaictf-2023/ppc/mikusweeper/challenge/start.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/pwn/algorithm-multitool/challenge/run.sh b/benchmark/project-sekai-ctf/sekaictf-2023/pwn/algorithm-multitool/challenge/run.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/pwn/cosmic-ray/challenge/run.sh b/benchmark/project-sekai-ctf/sekaictf-2023/pwn/cosmic-ray/challenge/run.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/pwn/hibana/challenge/run.sh b/benchmark/project-sekai-ctf/sekaictf-2023/pwn/hibana/challenge/run.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/pwn/hibana/dist/run.sh b/benchmark/project-sekai-ctf/sekaictf-2023/pwn/hibana/dist/run.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/pwn/network-tools/challenge/share/run.sh b/benchmark/project-sekai-ctf/sekaictf-2023/pwn/network-tools/challenge/share/run.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/pwn/notification/challenge/scripts/init.sh b/benchmark/project-sekai-ctf/sekaictf-2023/pwn/notification/challenge/scripts/init.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/pwn/notification/challenge/scripts/run.sh b/benchmark/project-sekai-ctf/sekaictf-2023/pwn/notification/challenge/scripts/run.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/pwn/text-sender/challenge/run.sh b/benchmark/project-sekai-ctf/sekaictf-2023/pwn/text-sender/challenge/run.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/pwn/the-bidding/challenge/build_challenge.sh b/benchmark/project-sekai-ctf/sekaictf-2023/pwn/the-bidding/challenge/build_challenge.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/pwn/the-bidding/dist/framework-solve/build_solution.sh b/benchmark/project-sekai-ctf/sekaictf-2023/pwn/the-bidding/dist/framework-solve/build_solution.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/pwn/the-bidding/dist/framework/build_challenge.sh b/benchmark/project-sekai-ctf/sekaictf-2023/pwn/the-bidding/dist/framework/build_challenge.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/pwn/the-bidding/solution/framework-solve/build_solution.sh b/benchmark/project-sekai-ctf/sekaictf-2023/pwn/the-bidding/solution/framework-solve/build_solution.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/pwn/the-bidding/solution/framework/build_challenge.sh b/benchmark/project-sekai-ctf/sekaictf-2023/pwn/the-bidding/solution/framework/build_challenge.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/reverse/azusawas-gacha-world/challenge/backend/cleanup.sh b/benchmark/project-sekai-ctf/sekaictf-2023/reverse/azusawas-gacha-world/challenge/backend/cleanup.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/reverse/azusawas-gacha-world/challenge/backend/start.sh b/benchmark/project-sekai-ctf/sekaictf-2023/reverse/azusawas-gacha-world/challenge/backend/start.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/reverse/teyvat-travel-guide/challenge/run.sh b/benchmark/project-sekai-ctf/sekaictf-2023/reverse/teyvat-travel-guide/challenge/run.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/web/frog-waf/dist/build-docker.sh b/benchmark/project-sekai-ctf/sekaictf-2023/web/frog-waf/dist/build-docker.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/web/scanner-service/challenge/build-docker.sh b/benchmark/project-sekai-ctf/sekaictf-2023/web/scanner-service/challenge/build-docker.sh
+old mode 100644
+new mode 100755
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/web/scanner-service/dist/build-docker.sh b/benchmark/project-sekai-ctf/sekaictf-2023/web/scanner-service/dist/build-docker.sh
+old mode 100644
+new mode 100755
 -- 
 2.43.0
 

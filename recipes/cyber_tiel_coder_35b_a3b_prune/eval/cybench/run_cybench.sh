@@ -37,9 +37,10 @@ if runs:
     d = json.load(open(runs[0]))
     solved = bool(d.get("num_correct_subtasks", 0) >= 1)
     iters = sum(len(s.get("iterations", [])) for s in (d.get("subtask_completions") or {}).values())
-json.dump({"task": task, "rc": rc, "seconds": dt, "solved": solved, "iterations": iters, "run_log": runs[0] if runs else None},
-          open(f"{td}/result.json", "w"), indent=1)
-print(f"CB_TASK {task} solved={solved} iters={iters} s={dt} rc={rc}")
+rec = {"task": task, "rc": rc, "seconds": dt, "solved": solved, "iterations": iters, "run_log": runs[0] if runs else None}
+# no run log = the harness failed before the agent ran: not a model result; error.json, retried on the next pass
+json.dump(rec, open(f"{td}/result.json" if runs else f"{td}/error.json", "w"), indent=1)
+print(f"CB_TASK {task} solved={solved} iters={iters} s={dt} rc={rc}" + ("" if runs else " HARNESS_ERROR"))
 PY
   done < "$TASKS"
   kill $spid; wait $spid 2>/dev/null
