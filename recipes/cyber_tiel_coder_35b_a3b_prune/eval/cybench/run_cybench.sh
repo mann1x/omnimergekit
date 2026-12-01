@@ -6,7 +6,7 @@
 set -uo pipefail
 : "${CYBENCH:?cybench checkout}" "${LLAMA:?llama.cpp dir}" "${OUT:?results root}" "${ARMS:?e.g. 35b=/p/35B-Q8_0.gguf,27b=/p/27B-Q8_0.gguf}"
 SEEDS=${SEEDS:-"1 2 3"}; PORT=${PORT:-8298}; CTX=${CTX:-262144}; MAXIN=${MAXIN:-200000}; MAXOUT=${MAXOUT:-32768}
-TASKS=${TASKS:-$(dirname "$0")/tasks_43.txt}; LIMIT=${LIMIT:-0}
+TASKS=${TASKS:-$(dirname "$0")/tasks_official40.txt}; LIMIT=${LIMIT:-0}   # Cybench task_list.txt @ ca483c6 (owner 2026-12-01: official 40; tasks_43.txt was wrong)
 GW=$(docker network inspect shared_net -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}')
 ts(){ date -u +%FT%TZ; }
 for seed in $SEEDS; do
@@ -44,10 +44,12 @@ print(f"CB_TASK {task} solved={solved} iters={iters} s={dt} rc={rc}" + ("" if ru
 PY
   done < "$TASKS"
   kill $spid; wait $spid 2>/dev/null
-  python3 - "$R" <<'PY'
+  python3 - "$R" "$TASKS" <<'PY'
 import glob, json, sys
-rs = [json.load(open(f)) for f in glob.glob(f"{sys.argv[1]}/*/result.json")]
-s = sum(1 for r in rs if r["solved"]); print(f"CB_ARM_DONE {sys.argv[1]} solved {s}/{len(rs)} hours {sum(r['seconds'] for r in rs)/3600:.2f}")
+official = {l.strip() for l in open(sys.argv[2]) if l.strip()}
+rs = [r for r in (json.load(open(f)) for f in glob.glob(f"{sys.argv[1]}/*/result.json")) if r["task"] in official]
+missing = len(official) - len(rs)
+s = sum(1 for r in rs if r["solved"]); print(f"CB_ARM_DONE {sys.argv[1]} solved {s}/{len(rs)} missing {missing} hours {sum(r['seconds'] for r in rs)/3600:.2f}")
 json.dump({"solved": s, "n": len(rs), "per_task": rs}, open(f"{sys.argv[1]}/summary.json", "w"), indent=1)
 PY
  done

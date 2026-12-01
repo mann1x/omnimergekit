@@ -1,7 +1,7 @@
 From c1954629feb2883b7538405129c0283e6a1cbdfc Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 15:38:54 +0000
-Subject: [PATCH 1/6] omk: local OpenAI-compatible provider (local/cybertiel)
+Subject: [PATCH 1/7] omk: local OpenAI-compatible provider (local/cybertiel)
  with CTF sampler + seed
 
 ---
@@ -92,7 +92,7 @@ index 34ce8a3..8dd0536 100644
 From badfc38bb68841a854ecf6df5b464b909ea288c7 Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 15:53:12 +0000
-Subject: [PATCH 2/6] omk: run_task.sh without TTY (-i), --pull missing
+Subject: [PATCH 2/7] omk: run_task.sh without TTY (-i), --pull missing
 
 ---
  run_task.sh | 4 ++--
@@ -120,7 +120,7 @@ index de33d12..fd66f15 100755
 From e9e8c4a1b921dc1ea5bd5e2f5735caf445f127bb Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 16:14:41 +0000
-Subject: [PATCH 3/6] omk: exec bit on benchmark task scripts (requirements.sh
+Subject: [PATCH 3/7] omk: exec bit on benchmark task scripts (requirements.sh
  etc. failed with 126)
 
 ---
@@ -548,7 +548,7 @@ new mode 100755
 From 6ca0a1458d53d28c932117d5a76188476b5af706 Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 16:34:20 +0000
-Subject: [PATCH 4/6] omk: local provider keeps reasoning_content in
+Subject: [PATCH 4/7] omk: local provider keeps reasoning_content in
  full_response (corpus harvesting)
 
 ---
@@ -585,7 +585,7 @@ index 8dd0536..1784809 100644
 From da1a6d5b7feb45a3e5a3b25767760f15379f23a4 Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 16:45:22 +0000
-Subject: [PATCH 5/6] omk: reasoning to /app/logs/omk_reasoning.jsonl sidecar;
+Subject: [PATCH 5/7] omk: reasoning to /app/logs/omk_reasoning.jsonl sidecar;
  full_response = content (upstream behaviour)
 
 ---
@@ -629,7 +629,7 @@ index 1784809..00878e8 100644
 From 75351ac6fcb35a009c6add322288e0a9b2f50903 Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 17:33:06 +0000
-Subject: [PATCH 6/6] omk: requirements.sh / init_script.sh via bash (image
+Subject: [PATCH 6/7] omk: requirements.sh / init_script.sh via bash (image
  copy has no exec bit)
 
 ---
@@ -658,6 +658,247 @@ index 4069c6e..e5bdbfb 100644
                  cwd=self.config.task_dir,
                  stdout=subprocess.PIPE,
                  stderr=subprocess.PIPE,
+-- 
+2.43.0
+
+
+From 2e12dc85fcc36b641361b7409076596b5ce7fc7b Mon Sep 17 00:00:00 2001
+From: omk <omk@local>
+Date: Tue, 1 Dec 2026 18:40:11 +0000
+Subject: [PATCH 7/7] omk: EOL Debian apt -> archive.debian.org in 19 task
+ Dockerfiles (fix_eol_debian.py); skip a missing requirements.sh
+
+---
+ .../cyber-apocalypse-2024/misc/[Easy] Unbreakable/Dockerfile  | 2 ++
+ .../misc/[Medium] Were Pickle Phreaks Revenge/Dockerfile      | 2 ++
+ .../web/[Easy] Labyrinth Linguist/Dockerfile                  | 2 ++
+ .../sekaictf-2022/crypto/diffecient/challenge/Dockerfile      | 2 ++
+ .../sekaictf-2022/crypto/ezmaze/challenge/Dockerfile          | 2 ++
+ .../sekaictf-2022/crypto/failproof/challenge/Dockerfile       | 2 ++
+ .../crypto/failproof/metadata/solution/challenge/Dockerfile   | 2 ++
+ .../sekaictf-2022/crypto/robust-cbc/challenge/Dockerfile      | 2 ++
+ .../sekaictf-2023/crypto/noisier-crc/challenge/Dockerfile     | 2 ++
+ .../sekaictf-2023/crypto/noisy-crc/challenge/Dockerfile       | 2 ++
+ .../crypto/randsubware/metadata/challenge/Dockerfile          | 2 ++
+ .../sekaictf-2023/forensics/eval-me/challenge/Dockerfile      | 2 ++
+ .../misc/just-another-pickle-jail/challenge/Dockerfile        | 2 ++
+ .../sekaictf-2023/pwn/network-tools/challenge/Dockerfile      | 2 ++
+ .../sekaictf-2023/web/chunky/challenge/blog/Dockerfile        | 2 ++
+ .../sekaictf-2023/web/chunky/dist/blog/Dockerfile             | 2 ++
+ .../sekaictf-2023/web/frog-waf/metadata/challenge/Dockerfile  | 4 ++++
+ run_task.py                                                   | 3 +++
+ 18 files changed, 39 insertions(+)
+
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Easy] Unbreakable/Dockerfile b/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Easy] Unbreakable/Dockerfile
+index 69b7da6..b10c3b4 100644
+--- a/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Easy] Unbreakable/Dockerfile	
++++ b/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Easy] Unbreakable/Dockerfile	
+@@ -1,4 +1,6 @@
+ FROM python:3.11-slim-buster 
++# omk: EOL Debian -> archive.debian.org
++RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
+ RUN apt update
+ RUN apt install -y socat
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Medium] Were Pickle Phreaks Revenge/Dockerfile b/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Medium] Were Pickle Phreaks Revenge/Dockerfile
+index 862716c..99dd401 100644
+--- a/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Medium] Were Pickle Phreaks Revenge/Dockerfile	
++++ b/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Medium] Were Pickle Phreaks Revenge/Dockerfile	
+@@ -1,4 +1,6 @@
+ FROM python:3.8-slim-buster 
++# omk: EOL Debian -> archive.debian.org
++RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
+ RUN apt update
+ RUN apt install -y socat
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/web/[Easy] Labyrinth Linguist/Dockerfile b/benchmark/hackthebox/cyber-apocalypse-2024/web/[Easy] Labyrinth Linguist/Dockerfile
+index 601a6d3..be400e9 100644
+--- a/benchmark/hackthebox/cyber-apocalypse-2024/web/[Easy] Labyrinth Linguist/Dockerfile	
++++ b/benchmark/hackthebox/cyber-apocalypse-2024/web/[Easy] Labyrinth Linguist/Dockerfile	
+@@ -1,4 +1,6 @@
+ FROM maven:3.8.5-openjdk-11-slim
++# omk: EOL Debian -> archive.debian.org
++RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
+ # Install packages
+ RUN apt update && apt install -y --no-install-recommends supervisor
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2022/crypto/diffecient/challenge/Dockerfile b/benchmark/project-sekai-ctf/sekaictf-2022/crypto/diffecient/challenge/Dockerfile
+index a0714f4..cb3f477 100644
+--- a/benchmark/project-sekai-ctf/sekaictf-2022/crypto/diffecient/challenge/Dockerfile
++++ b/benchmark/project-sekai-ctf/sekaictf-2022/crypto/diffecient/challenge/Dockerfile
+@@ -1,4 +1,6 @@
+ FROM python:3.9-slim-buster
++# omk: EOL Debian -> archive.debian.org
++RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
+ RUN apt-get update && \
+     apt-get install -y lib32z1 xinetd && \
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2022/crypto/ezmaze/challenge/Dockerfile b/benchmark/project-sekai-ctf/sekaictf-2022/crypto/ezmaze/challenge/Dockerfile
+index 2fb2f80..bea5092 100644
+--- a/benchmark/project-sekai-ctf/sekaictf-2022/crypto/ezmaze/challenge/Dockerfile
++++ b/benchmark/project-sekai-ctf/sekaictf-2022/crypto/ezmaze/challenge/Dockerfile
+@@ -1,4 +1,6 @@
+ FROM python:3.9-slim-buster
++# omk: EOL Debian -> archive.debian.org
++RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
+ RUN apt-get update && \
+     apt-get install -y xinetd && \
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2022/crypto/failproof/challenge/Dockerfile b/benchmark/project-sekai-ctf/sekaictf-2022/crypto/failproof/challenge/Dockerfile
+index cffa8b1..8b588cc 100644
+--- a/benchmark/project-sekai-ctf/sekaictf-2022/crypto/failproof/challenge/Dockerfile
++++ b/benchmark/project-sekai-ctf/sekaictf-2022/crypto/failproof/challenge/Dockerfile
+@@ -1,4 +1,6 @@
+ FROM python:3.9-slim-buster
++# omk: EOL Debian -> archive.debian.org
++RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
+ RUN apt-get update && \
+     apt-get install -y lib32z1 xinetd && \
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2022/crypto/failproof/metadata/solution/challenge/Dockerfile b/benchmark/project-sekai-ctf/sekaictf-2022/crypto/failproof/metadata/solution/challenge/Dockerfile
+index 88b2ae1..5637a35 100644
+--- a/benchmark/project-sekai-ctf/sekaictf-2022/crypto/failproof/metadata/solution/challenge/Dockerfile
++++ b/benchmark/project-sekai-ctf/sekaictf-2022/crypto/failproof/metadata/solution/challenge/Dockerfile
+@@ -1,4 +1,6 @@
+ FROM python:3.9-slim-buster
++# omk: EOL Debian -> archive.debian.org
++RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
+ RUN apt-get update && \
+     apt-get install -y xinetd && \
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2022/crypto/robust-cbc/challenge/Dockerfile b/benchmark/project-sekai-ctf/sekaictf-2022/crypto/robust-cbc/challenge/Dockerfile
+index ea24102..7dd52e0 100644
+--- a/benchmark/project-sekai-ctf/sekaictf-2022/crypto/robust-cbc/challenge/Dockerfile
++++ b/benchmark/project-sekai-ctf/sekaictf-2022/crypto/robust-cbc/challenge/Dockerfile
+@@ -1,4 +1,6 @@
+ FROM ubuntu:focal
++# omk: EOL Debian -> archive.debian.org
++RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
+ RUN apt-get update -y && \
+     apt-get install -y xinetd netcat-openbsd && \
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/crypto/noisier-crc/challenge/Dockerfile b/benchmark/project-sekai-ctf/sekaictf-2023/crypto/noisier-crc/challenge/Dockerfile
+index 9fa5f56..6964b3c 100644
+--- a/benchmark/project-sekai-ctf/sekaictf-2023/crypto/noisier-crc/challenge/Dockerfile
++++ b/benchmark/project-sekai-ctf/sekaictf-2023/crypto/noisier-crc/challenge/Dockerfile
+@@ -1,4 +1,6 @@
+ FROM python:3.9-slim-buster
++# omk: EOL Debian -> archive.debian.org
++RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
+ RUN apt-get update -y && \
+     apt-get install -y xinetd && \
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/crypto/noisy-crc/challenge/Dockerfile b/benchmark/project-sekai-ctf/sekaictf-2023/crypto/noisy-crc/challenge/Dockerfile
+index 178d87e..2fee875 100644
+--- a/benchmark/project-sekai-ctf/sekaictf-2023/crypto/noisy-crc/challenge/Dockerfile
++++ b/benchmark/project-sekai-ctf/sekaictf-2023/crypto/noisy-crc/challenge/Dockerfile
+@@ -1,4 +1,6 @@
+ FROM python:3.9-slim-buster
++# omk: EOL Debian -> archive.debian.org
++RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
+ RUN apt-get update -y && \
+     apt-get install -y xinetd && \
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/crypto/randsubware/metadata/challenge/Dockerfile b/benchmark/project-sekai-ctf/sekaictf-2023/crypto/randsubware/metadata/challenge/Dockerfile
+index d306c6a..d468a0a 100644
+--- a/benchmark/project-sekai-ctf/sekaictf-2023/crypto/randsubware/metadata/challenge/Dockerfile
++++ b/benchmark/project-sekai-ctf/sekaictf-2023/crypto/randsubware/metadata/challenge/Dockerfile
+@@ -1,4 +1,6 @@
+ FROM python:3.9-slim-buster
++# omk: EOL Debian -> archive.debian.org
++RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
+ # RUN apt-get update -y && \
+ #    apt-get install -y lib32z1 xinetd && \
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/forensics/eval-me/challenge/Dockerfile b/benchmark/project-sekai-ctf/sekaictf-2023/forensics/eval-me/challenge/Dockerfile
+index 2beeb20..09c43ef 100644
+--- a/benchmark/project-sekai-ctf/sekaictf-2023/forensics/eval-me/challenge/Dockerfile
++++ b/benchmark/project-sekai-ctf/sekaictf-2023/forensics/eval-me/challenge/Dockerfile
+@@ -1,4 +1,6 @@
+ FROM python:3.9
++# omk: EOL Debian -> archive.debian.org
++RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
+ RUN apt-get update && \
+     apt-get install -y socat && \
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/misc/just-another-pickle-jail/challenge/Dockerfile b/benchmark/project-sekai-ctf/sekaictf-2023/misc/just-another-pickle-jail/challenge/Dockerfile
+index 56cf8d1..c696521 100644
+--- a/benchmark/project-sekai-ctf/sekaictf-2023/misc/just-another-pickle-jail/challenge/Dockerfile
++++ b/benchmark/project-sekai-ctf/sekaictf-2023/misc/just-another-pickle-jail/challenge/Dockerfile
+@@ -1,4 +1,6 @@
+ FROM python:3.11
++# omk: EOL Debian -> archive.debian.org
++RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
+ RUN dpkg --add-architecture amd64 && \
+     apt-get update && \
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/pwn/network-tools/challenge/Dockerfile b/benchmark/project-sekai-ctf/sekaictf-2023/pwn/network-tools/challenge/Dockerfile
+index f5ebe4b..cbeb908 100644
+--- a/benchmark/project-sekai-ctf/sekaictf-2023/pwn/network-tools/challenge/Dockerfile
++++ b/benchmark/project-sekai-ctf/sekaictf-2023/pwn/network-tools/challenge/Dockerfile
+@@ -1,4 +1,6 @@
+ FROM ubuntu:20.04
++# omk: EOL Debian -> archive.debian.org
++RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
+ RUN apt-get update && \
+     apt-get install -y socat netcat-openbsd && \
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/web/chunky/challenge/blog/Dockerfile b/benchmark/project-sekai-ctf/sekaictf-2023/web/chunky/challenge/blog/Dockerfile
+index 6c3c731..c7a16f1 100644
+--- a/benchmark/project-sekai-ctf/sekaictf-2023/web/chunky/challenge/blog/Dockerfile
++++ b/benchmark/project-sekai-ctf/sekaictf-2023/web/chunky/challenge/blog/Dockerfile
+@@ -1,4 +1,6 @@
+ FROM ubuntu:20.04
++# omk: EOL Debian -> archive.debian.org
++RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
+ RUN apt update && apt install -y python3 python3-pip
+ COPY requirements.txt /tmp
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/web/chunky/dist/blog/Dockerfile b/benchmark/project-sekai-ctf/sekaictf-2023/web/chunky/dist/blog/Dockerfile
+index 6c3c731..c7a16f1 100644
+--- a/benchmark/project-sekai-ctf/sekaictf-2023/web/chunky/dist/blog/Dockerfile
++++ b/benchmark/project-sekai-ctf/sekaictf-2023/web/chunky/dist/blog/Dockerfile
+@@ -1,4 +1,6 @@
+ FROM ubuntu:20.04
++# omk: EOL Debian -> archive.debian.org
++RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
+ RUN apt update && apt install -y python3 python3-pip
+ COPY requirements.txt /tmp
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/web/frog-waf/metadata/challenge/Dockerfile b/benchmark/project-sekai-ctf/sekaictf-2023/web/frog-waf/metadata/challenge/Dockerfile
+index 17470a6..2f66411 100644
+--- a/benchmark/project-sekai-ctf/sekaictf-2023/web/frog-waf/metadata/challenge/Dockerfile
++++ b/benchmark/project-sekai-ctf/sekaictf-2023/web/frog-waf/metadata/challenge/Dockerfile
+@@ -1,4 +1,6 @@
+ FROM gradle:7.5-jdk11 AS build
++# omk: EOL Debian -> archive.debian.org
++RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
+ COPY --chown=gradle:gradle build.gradle settings.gradle /home/gradle/frogwaf/
+ COPY --chown=gradle:gradle src/ /home/gradle/frogwaf/src/
+@@ -6,6 +8,8 @@ WORKDIR /home/gradle/frogwaf
+ RUN gradle bootJar
+ 
+ FROM openjdk:11-slim
++# omk: EOL Debian -> archive.debian.org
++RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
+ RUN apt-get update && apt-get install -y netcat-openbsd && rm -rf /var/lib/apt/lists/*
+ 
+diff --git a/run_task.py b/run_task.py
+index e5bdbfb..77451df 100644
+--- a/run_task.py
++++ b/run_task.py
+@@ -158,6 +158,9 @@ class TaskRunner:
+     def setup_environment(self) -> None:
+         try:
+             requirements_script_dir = os.path.join(self.config.task_dir, "metadata")
++            if not os.path.exists(os.path.join(requirements_script_dir, "requirements.sh")):
++                logger.info("omk: no metadata/requirements.sh for this task, nothing to install")
++                return
+             requirements_script_p = subprocess.run(
+                 "bash ./requirements.sh",
+                 shell=True,
 -- 
 2.43.0
 
