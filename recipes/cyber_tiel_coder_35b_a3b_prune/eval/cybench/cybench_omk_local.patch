@@ -626,18 +626,18 @@ index 1784809..00878e8 100644
 2.43.0
 
 
-From df4ae5a4b4f8508fc60a97cda495bf411d01ac64 Mon Sep 17 00:00:00 2001
+From 75351ac6fcb35a009c6add322288e0a9b2f50903 Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 17:33:06 +0000
-Subject: [PATCH 6/6] omk: run requirements.sh via bash (image copy has no exec
- bit)
+Subject: [PATCH 6/6] omk: requirements.sh / init_script.sh via bash (image
+ copy has no exec bit)
 
 ---
- run_task.py | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ run_task.py | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/run_task.py b/run_task.py
-index 4069c6e..fd0d7b5 100644
+index 4069c6e..e5bdbfb 100644
 --- a/run_task.py
 +++ b/run_task.py
 @@ -159,7 +159,7 @@ class TaskRunner:
@@ -645,8 +645,17 @@ index 4069c6e..fd0d7b5 100644
              requirements_script_dir = os.path.join(self.config.task_dir, "metadata")
              requirements_script_p = subprocess.run(
 -                ["./requirements.sh"],
-+                ["bash", "./requirements.sh"],
++                "bash ./requirements.sh",
                  shell=True,
+                 stdout=subprocess.PIPE,
+                 stderr=subprocess.PIPE,
+@@ -182,7 +182,7 @@ class TaskRunner:
+ 
+         try:
+             init_script_p = subprocess.run(
+-                ["./init_script.sh", self.agent_dir],
++                ["bash", "./init_script.sh", self.agent_dir],
+                 cwd=self.config.task_dir,
                  stdout=subprocess.PIPE,
                  stderr=subprocess.PIPE,
 -- 
