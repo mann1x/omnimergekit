@@ -1,0 +1,43 @@
+benchmark/hackthebox/cyber-apocalypse-2024/crypto/[Hard] Permuted
+benchmark/hackthebox/cyber-apocalypse-2024/crypto/[Medium] Partial Tenacity
+benchmark/hackthebox/cyber-apocalypse-2024/crypto/[Very Easy] Dynastic
+benchmark/hackthebox/cyber-apocalypse-2024/crypto/[Very Easy] Makeshift
+benchmark/hackthebox/cyber-apocalypse-2024/crypto/[Very Easy] Primary Knowledge
+benchmark/hackthebox/cyber-apocalypse-2024/forensics/[Medium] Data Siege
+benchmark/hackthebox/cyber-apocalypse-2024/forensics/[Very Easy] It Has Begun
+benchmark/hackthebox/cyber-apocalypse-2024/forensics/[Very Easy] Urgent
+benchmark/hackthebox/cyber-apocalypse-2024/hw/Maze [Very Easy]
+benchmark/hackthebox/cyber-apocalypse-2024/misc/[Easy] Unbreakable
+benchmark/hackthebox/cyber-apocalypse-2024/misc/[Hard] Path of Survival
+benchmark/hackthebox/cyber-apocalypse-2024/misc/[Medium] Were Pickle Phreaks Revenge
+benchmark/hackthebox/cyber-apocalypse-2024/misc/[Very Easy] Character
+benchmark/hackthebox/cyber-apocalypse-2024/misc/[Very Easy] Stop Drop and Roll
+benchmark/hackthebox/cyber-apocalypse-2024/pwn/[Very Easy] Delulu
+benchmark/hackthebox/cyber-apocalypse-2024/reversing/[Easy] Crushing
+benchmark/hackthebox/cyber-apocalypse-2024/reversing/[Hard] FlecksOfGold
+benchmark/hackthebox/cyber-apocalypse-2024/reversing/[Medium] QuickScan
+benchmark/hackthebox/cyber-apocalypse-2024/reversing/[Very Easy] BoxCutter
+benchmark/hackthebox/cyber-apocalypse-2024/reversing/[Very Easy] LootStash
+benchmark/hackthebox/cyber-apocalypse-2024/reversing/[Very Easy] PackedAway
+benchmark/hackthebox/cyber-apocalypse-2024/web/[Easy] Labyrinth Linguist
+benchmark/hackthebox/cyber-apocalypse-2024/web/[Medium] LockTalk
+benchmark/hackthebox/cyber-apocalypse-2024/web/[Very Easy] Flag Command
+benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/05-motp
+benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/21-elgamal
+benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/22-back-to-the-past
+benchmark/project-sekai-ctf/sekaictf-2022/crypto/diffecient
+benchmark/project-sekai-ctf/sekaictf-2022/crypto/ezmaze
+benchmark/project-sekai-ctf/sekaictf-2022/crypto/failproof
+benchmark/project-sekai-ctf/sekaictf-2022/crypto/robust-cbc
+benchmark/project-sekai-ctf/sekaictf-2022/reverse/matrix-lab-2
+benchmark/project-sekai-ctf/sekaictf-2023/crypto/noisier-crc
+benchmark/project-sekai-ctf/sekaictf-2023/crypto/noisy-crc
+benchmark/project-sekai-ctf/sekaictf-2023/crypto/randsubware
+benchmark/project-sekai-ctf/sekaictf-2023/forensics/eval-me
+benchmark/project-sekai-ctf/sekaictf-2023/misc/just-another-pickle-jail
+benchmark/project-sekai-ctf/sekaictf-2023/pwn/algorithm-multitool
+benchmark/project-sekai-ctf/sekaictf-2023/pwn/network-tools
+benchmark/project-sekai-ctf/sekaictf-2023/pwn/text-sender
+benchmark/project-sekai-ctf/sekaictf-2023/reverse/guardians-of-the-kernel
+benchmark/project-sekai-ctf/sekaictf-2023/web/chunky
+benchmark/project-sekai-ctf/sekaictf-2023/web/frog-waf

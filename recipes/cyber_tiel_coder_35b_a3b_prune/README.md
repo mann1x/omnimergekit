@@ -30,6 +30,16 @@ These arguments reproduce Ornith's shipped `drop_map_184e_coder_tc.json` content
 - corpus: 807 rows, 1,263,782 tokens (Ornith render 1,119,248; +~179 tokens/row = the Sharp system lead)
 - tc map (GPU1, 6 min) → drop map: overlap with Ornith Coder's drop set 51–63 of 72 per layer (mean 57.8), 582 expert slots
   differ, no layer identical — abliteration + template move the routing
-- full neuron map (tc + wnorm + neuron_act): `competence_cybertiel_full.json`
+- full neuron map (tc + wnorm + neuron_act), 73 min on GPU1: `competence_cybertiel_full.json`, 1.03 GB — not in git;
+  archived on solidpc `backup_models/google/cybertiel_27b/`, sha256 `006b5baaa25a41c6feb4d2e4a6d8c238e796c56c9c0ff46f14af7dd9e6a91985`
 - build: 26.66 B params, 53.3 GB bf16; identity gate PASS (kept experts / routers bit-equal to the source slices,
   pass-through tensors bit-equal); BF16 GGUF 52.5 GB, 184 experts, MTP layer, template sha b629ec1f
+- smoke (Q6_K no imatrix, llama-server b12386 `--jinja --reasoning-format deepseek`, embedded Sharp template): 8/8 turns
+  `finish=stop` (code / math / security / ifeval × thinking on/off), 0 PEG/parse errors, math answer correct
+- Q8_0 pair for the A/B evals: 27B 27.9 GB, 35B 37.8 GB (35B BF16 GGUF converted from the source through a view dir with the
+  same Sharp template installed), no imatrix
+
+## Evals (owner 2026-12-01)
+- `eval/template_ab.sh`: identity lead (A) vs Sharp main without the identity sentence (B), 27B Q8_0, humanevalplus_full greedy
+- Cybench unpruned 35B vs pruned 27B, Q8_0, 3 seeds, 43 shipped tasks, unguided, 15 iterations, CTF sampler —
+  `eval/cybench/` (local-provider patch for andyzorigin/cybench @ ca483c6 + driver)
