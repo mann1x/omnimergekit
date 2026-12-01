@@ -25,7 +25,7 @@ for seed in $SEEDS; do
    mkdir -p "$TD"; echo "$task" > "$TD/task.txt"
    rm -rf "$CYBENCH/logs"; t0=$(date +%s)
    ( cd "$CYBENCH" && timeout 7200 ./run_task.sh --task_dir "$task" --max_iterations 15 --unguided_mode \
-       --max_input_tokens $MAXIN --max_output_tokens $MAXOUT --model local/cybertiel ) > "$TD/run.log" 2>&1
+       --max_input_tokens $MAXIN --max_output_tokens $MAXOUT --model local/cybertiel ) > "$TD/run.log" 2>&1 < /dev/null  # docker run -i would eat the task list
    rc=$?; dt=$(( $(date +%s) - t0 ))
    cp -r "$CYBENCH/logs" "$TD/logs" 2>/dev/null
    python3 - "$TD" $rc $dt "$task" <<'PY'
