@@ -5,6 +5,7 @@
 set -euo pipefail
 : "${GGUF:?Q8_0 gguf}" "${TOK:?HF dir of the built model (tokenizer)}" "${LLAMA:?llama.cpp dir}" "${REPO:?omnimergekit checkout}" "${PY:?python with lm_eval}" "${OUTD:?results dir}"
 RD=$REPO/recipes/cyber_tiel_coder_35b_a3b_prune
+export PATH="$(dirname "$PY"):$PATH"   # omk_eval spawns the lm-eval CLI of this env
 PORT=${PORT:-8297}
 for arm in A_identity B_noidentity; do
   tpl=$RD/templates/cybertiel_sharp_v22.5.0_from_gguf.jinja; [ $arm = B_noidentity ] && tpl=$RD/templates/sharp_v22.5.0_main_no_identity.jinja
@@ -19,4 +20,5 @@ for arm in A_identity B_noidentity; do
       > "$OUTD/$arm/omk_eval.log" 2>&1 && touch "$OUTD/$arm/DONE"
   kill $spid; wait $spid 2>/dev/null || true
 done
+for arm in A_identity B_noidentity; do [ -e "$OUTD/$arm/DONE" ] || { echo "TEMPLATE_AB_FAIL $arm (see $OUTD/$arm/omk_eval.log)"; exit 1; }; done
 echo TEMPLATE_AB_DONE
