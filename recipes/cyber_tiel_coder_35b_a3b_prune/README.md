@@ -18,6 +18,14 @@ turn — so the Ornith calibration corpus cannot be fed verbatim.
 | build | `expert_drop_qwen35b.py` copies the source tokenizer (Ornith template); the Sharp template is then installed into `chat_template.jinja` and `tokenizer_config.json["chat_template"]` (originals kept as `chat_template.ornith_original.jinja.txt`) |
 | GGUF | `convert_hf_to_gguf.py` (b12386) embeds it; the GGUF KV template sha is checked = `b629ec1f` |
 
+### Shipped template: no appending (owner 2026-12-01)
+The published template APPENDS its default lead (identity line included) after a client's own system prompt — only
+`chat_template_kwargs {"terse": false}` turns it off, which many clients cannot pass. That is poison for clients with their
+own system prompt. The 27B ships `templates/cybertiel_27b_sharp_v22.5.0_noappend.jinja` (sha `b725155f`): the lead is used
+only when there is no client system prompt. Renders without a client system prompt are byte-identical to the published
+template (thinking on/off checked), so the corpus, maps and evals (none send a system prompt) are unaffected. Identity line
+A/B (no client system prompt, HE+ 27B Q8_0): 0.823 with vs 0.817 without (135 vs 134 / 164) = noise → kept.
+
 ## Recipe = Ornith Coder arm, reproduced
 ```
 make_drop_map.py --competence-map competence_cybertiel_tc.json --drop-count 72 --score tc --agg wmax \

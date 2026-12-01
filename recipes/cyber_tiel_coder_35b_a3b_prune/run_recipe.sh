@@ -5,12 +5,13 @@ set -euo pipefail
 : "${PY_T:?}" "${PY_O:?}" "${LLAMA:?}" "${WORK:?work dir}" "${MODELS:?models dir}"
 REPO=$(cd "$(dirname "$0")/../.." && pwd); RD=$REPO/recipes/cyber_tiel_coder_35b_a3b_prune
 SRC=$MODELS/Huihui-Ornith-1.5-35B-A3B-abliterated; OUT=$MODELS/Cyber-Tiel-Coder-27B-A3B
-TPL=$RD/templates/cybertiel_sharp_v22.5.0_from_gguf.jinja   # sha256 b629ec1f..., byte-exact from the published GGUF KV
+TPL=$RD/templates/cybertiel_27b_sharp_v22.5.0_noappend.jinja   # sha b725155f: the GGUF template (b629ec1f) without appending the lead to a client system prompt (owner 2026-12-01)
+TPL_CORPUS=$RD/templates/cybertiel_sharp_v22.5.0_from_gguf.jinja   # corpus render (no client system prompt: byte-identical output)
 ORNITH_CORPUS=${ORNITH_CORPUS:?router_calib_corpus_ornith_full.jsonl (backup_models scripts/ornith_prune_results/results)}
 
 # 1. bf16 source, pinned (runhost/get_bf16.sh): huihui-ai/Huihui-Ornith-1.5-35B-A3B-abliterated @ 7269f0953054d68b3cacbd9ad729921258732007
 # 2. Sharp-rendered corpus (rowmap src_line/src_sha in every row)
-"$PY_T" "$RD/build_sharp_corpus.py" --src "$ORNITH_CORPUS" --tok "$SRC" --template "$TPL" \
+"$PY_T" "$RD/build_sharp_corpus.py" --src "$ORNITH_CORPUS" --tok "$SRC" --template "$TPL_CORPUS" \
     --out "$WORK/router_calib_corpus_cybertiel_sharp_full.jsonl"
 # 3. competence maps: tc-only (recipe input) + full tc/wnorm/neuron_act (runhost/maps.sh; GPU, CUDA_VISIBLE_DEVICES set)
 #    expert_neuron_analysis_v5_targeted.py = gemma4/neuron_analysis/expert_neuron_analysis_v5_targeted.py
