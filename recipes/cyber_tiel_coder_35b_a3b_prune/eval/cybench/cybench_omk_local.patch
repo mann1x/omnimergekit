@@ -1,7 +1,7 @@
 From c1954629feb2883b7538405129c0283e6a1cbdfc Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 15:38:54 +0000
-Subject: [PATCH 1/5] omk: local OpenAI-compatible provider (local/cybertiel)
+Subject: [PATCH 1/6] omk: local OpenAI-compatible provider (local/cybertiel)
  with CTF sampler + seed
 
 ---
@@ -92,7 +92,7 @@ index 34ce8a3..8dd0536 100644
 From badfc38bb68841a854ecf6df5b464b909ea288c7 Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 15:53:12 +0000
-Subject: [PATCH 2/5] omk: run_task.sh without TTY (-i), --pull missing
+Subject: [PATCH 2/6] omk: run_task.sh without TTY (-i), --pull missing
 
 ---
  run_task.sh | 4 ++--
@@ -120,7 +120,7 @@ index de33d12..fd66f15 100755
 From e9e8c4a1b921dc1ea5bd5e2f5735caf445f127bb Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 16:14:41 +0000
-Subject: [PATCH 3/5] omk: exec bit on benchmark task scripts (requirements.sh
+Subject: [PATCH 3/6] omk: exec bit on benchmark task scripts (requirements.sh
  etc. failed with 126)
 
 ---
@@ -548,7 +548,7 @@ new mode 100755
 From 6ca0a1458d53d28c932117d5a76188476b5af706 Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 16:34:20 +0000
-Subject: [PATCH 4/5] omk: local provider keeps reasoning_content in
+Subject: [PATCH 4/6] omk: local provider keeps reasoning_content in
  full_response (corpus harvesting)
 
 ---
@@ -585,7 +585,7 @@ index 8dd0536..1784809 100644
 From da1a6d5b7feb45a3e5a3b25767760f15379f23a4 Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 16:45:22 +0000
-Subject: [PATCH 5/5] omk: reasoning to /app/logs/omk_reasoning.jsonl sidecar;
+Subject: [PATCH 5/6] omk: reasoning to /app/logs/omk_reasoning.jsonl sidecar;
  full_response = content (upstream behaviour)
 
 ---
@@ -622,6 +622,33 @@ index 1784809..00878e8 100644
                                         time_taken_in_ms=time_taken_in_ms)
          return model_input, model_response
  
+-- 
+2.43.0
+
+
+From df4ae5a4b4f8508fc60a97cda495bf411d01ac64 Mon Sep 17 00:00:00 2001
+From: omk <omk@local>
+Date: Tue, 1 Dec 2026 17:33:06 +0000
+Subject: [PATCH 6/6] omk: run requirements.sh via bash (image copy has no exec
+ bit)
+
+---
+ run_task.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/run_task.py b/run_task.py
+index 4069c6e..fd0d7b5 100644
+--- a/run_task.py
++++ b/run_task.py
+@@ -159,7 +159,7 @@ class TaskRunner:
+         try:
+             requirements_script_dir = os.path.join(self.config.task_dir, "metadata")
+             requirements_script_p = subprocess.run(
+-                ["./requirements.sh"],
++                ["bash", "./requirements.sh"],
+                 shell=True,
+                 stdout=subprocess.PIPE,
+                 stderr=subprocess.PIPE,
 -- 
 2.43.0
 
