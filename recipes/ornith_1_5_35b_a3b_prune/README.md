@@ -21,6 +21,7 @@ evicted experts; nothing is folded.
 | step | script | notes |
 |---|---|---|
 | P3b | `p3b_competence_targeted.sh` | competence map over the merged router-calibration corpus (807 docs / 1.12M tokens) |
+| **P4 (Coder)** | **`p4_armA_coder.sh`** | **Coder arm drop map + pure-slice build — RECOVERED 2026-12-01, see below** |
 | P5.1 | `runhost/dump_reap_saliency.py` | REAP saliency dump |
 | **P5.1b** | **`runhost/build_eog_emit_map.py`** | **terminator emit-map — see below** |
 | P5.2 | `runhost/recover_keepsets.py` | keepsets (armD recovered from built weights, armE derived from the dump) |
@@ -30,6 +31,21 @@ evicted experts; nothing is folded.
 | P5.5 | `ream/verify_arm_identity.py` | hard identity gate |
 
 Driver: `p5_armB.sh`.
+
+## Coder arm — exact reproduction (recovered 2026-12-01)
+
+The Coder arm's commands were never committed (they lived in the pod's `p4p5_pipeline.sh`), which left the published arm
+non-reproducible from this repo. Recovered by grid search against the shipped map; `p4_armA_coder.sh` now carries them:
+
+```
+make_drop_map.py --competence-map competence_ornith35b_targeted.json --drop-count 72 --score tc --agg wmax \
+  --cat-weight corpus_targeted_lcb=1.5 --cat-weight corpus_targeted_mpe=1.5 --floor-count 32 --mtp-strategy global
+```
+
+Byte-identical to `results/drop_map_184e_coder_tc.json` (sidecar `…provenance.json`, competence-map sha recorded; floors
+31–33 reproduce, 34 does not). The model card's "agg `wmax` (no floor)" means no REAP stability floor; `--floor-count 32`
+is make_drop_map's generic floor. Build: `expert_drop_qwen35b.py`, pure slice, no shared-expert upweight.
+Protocol that prevents a repeat: `docs/RECIPE_REPRODUCIBILITY_PROTOCOL.md`.
 
 ## The EOG terminator gate (added 2026-09-07)
 

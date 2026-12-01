@@ -58,6 +58,11 @@ Usage:
 """
 import argparse
 import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from omk_provenance import write_sidecar  # noqa: E402
 from collections import defaultdict
 
 RAW_AGGS = ("sum", "max", "mean")
@@ -268,6 +273,8 @@ def main():
 
     with open(args.output, "w") as f:
         json.dump(drop_map, f)
+    _side = write_sidecar(args.output, inputs=[args.competence_map] + ([args.floor_map] if args.floor_map else []))
+    print(f"[make_drop_map] provenance -> {_side}")
 
     # ── provenance report ─────────────────────────────────────────────────────────
     print(f"[make_drop_map] competence_map={args.competence_map}")

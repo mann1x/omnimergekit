@@ -1,0 +1,20 @@
+# Recipe artifacts that predate provenance sidecars (2026-12-01). One path per line, then " | " and where the command is.
+# New artifacts may NOT be added here: producers write <artifact>.provenance.json (tools/omk_provenance.py).
+recipes/ornith_1_5_35b_a3b_prune/results/drop_map_184e_hybrid_p6.json | make_hybrid_dropmap call in p6_ladder_doses.sh
+recipes/ornith_1_5_35b_a3b_prune/results/drop_map_184e_hybrid_p12.json | make_hybrid_dropmap call in p6_ladder_doses.sh
+recipes/ornith_1_5_35b_a3b_prune/results/drop_map_184e_hybrid_p24.json | make_hybrid_dropmap call in p5_armB.sh
+recipes/qwen3_6_35b_a3b_prune/results/drop_map_184e.json | make_drop_map docstring "balanced REAP baseline" (byte-identical)
+recipes/qwen3_6_35b_a3b_prune/results/drop_map_184e_coder_lcbmpe.json | recipes/qwen3_6_35b_a3b_prune/STATE.md "Reproduce (coder_lcbmpe — EXACT)"
+recipes/qwen3_6_35b_a3b_prune/results/drop_map_184e_coder.json | UNRECOVERED (STATE.md: weights unreliable) — grid-search before reuse
+recipes/qwen3_6_35b_a3b_prune/results/drop_map_184e_coder_lcbmpeife.json | UNRECOVERED (STATE.md: weights unreliable) — grid-search before reuse
+recipes/qwen3_6_35b_a3b_prune/results/drop_map_184e_coder_lcbmpe_rnorm.json | UNRECOVERED — grid-search before reuse
+recipes/qwen3_6_35b_a3b_prune/results/drop_map_184e_coder_lcbmpe_rnormtc.json | UNRECOVERED — grid-search before reuse
+recipes/qwen3_6_35b_a3b_prune/drop_map_184e_coder_lcbmpe_rnorm.json | UNRECOVERED — grid-search before reuse
+recipes/qwen3_6_35b_a3b_prune/drop_map_184e_coder_lcbmpe_rnormtc.json | UNRECOVERED — grid-search before reuse
+recipes/qwen3_6_35b_a3b_prune/runhost/hybrid_maps/drop_map_184e_hybrid_p12.json | run-host output of make_hybrid_dropmap; command unrecorded
+recipes/qwen3_6_35b_a3b_prune/runhost/hybrid_maps/drop_map_184e_hybrid_p24.json | run-host output of make_hybrid_dropmap; command unrecorded
+# recipe dirs without a README (pre-2026-12-01 script collections); new recipe dirs must ship README.md
+recipes/gemma4 | README missing
+recipes/gemma4_31b | README missing
+recipes/microcoder_4b | README missing
+recipes/omnimerge_27b | README missing

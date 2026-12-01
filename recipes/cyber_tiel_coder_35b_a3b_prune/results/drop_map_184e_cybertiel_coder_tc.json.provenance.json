@@ -1,0 +1,37 @@
+{
+ "argv": [
+  "/root/anaconda3/envs/omnimergekit/bin/python",
+  "../qwen3_6_35b_a3b_prune/make_drop_map.py",
+  "--competence-map",
+  "results/competence_cybertiel_tc.json",
+  "--drop-count",
+  "72",
+  "--score",
+  "tc",
+  "--agg",
+  "wmax",
+  "--cat-weight",
+  "corpus_targeted_lcb=1.5",
+  "--cat-weight",
+  "corpus_targeted_mpe=1.5",
+  "--floor-count",
+  "32",
+  "--mtp-strategy",
+  "global",
+  "-o",
+  "recipes/cyber_tiel_coder_35b_a3b_prune/results/drop_map_184e_cybertiel_coder_tc.json"
+ ],
+ "cwd": "/srv/dev-disk-by-label-opt/dev/omnimergekit/recipes/cyber_tiel_coder_35b_a3b_prune",
+ "script": "/srv/dev-disk-by-label-opt/dev/omnimergekit/recipes/qwen3_6_35b_a3b_prune/make_drop_map.py",
+ "script_sha256": "cf308a3831a7d37c65e270e4e61041bbf9c98d6a60072e74e165dc077a944b85",
+ "git_rev": "bb692cc05f6b181ae2adbd34b377fa5ee6f6f0b7",
+ "git_dirty_script": true,
+ "inputs": {
+  "/srv/dev-disk-by-label-opt/dev/omnimergekit/recipes/cyber_tiel_coder_35b_a3b_prune/results/competence_cybertiel_tc.json": "f832fb09da2c4e06a6be7fc064fe91630820d4ea462f6428ef876d4b0fcc4048"
+ },
+ "output": "recipes/cyber_tiel_coder_35b_a3b_prune/results/drop_map_184e_cybertiel_coder_tc.json",
+ "output_sha256": "69f0e0d198442ed73e5b0bab39f94a60bdf1ef7421481cbc50b553c73fa282c4",
+ "utc": "2026-12-01T15:19:08Z",
+ "note": "regenerated 2026-12-01 with the provenance-writing make_drop_map; same command as the original run",
+ "output_bytes_identical_to_regeneration": true
+}

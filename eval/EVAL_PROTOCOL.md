@@ -1,5 +1,7 @@
 # OmniMergeKit Eval Protocol — MANDATORY checklist for any run
 
+> **Reproducibility (2026-12-01):** every script, exact command, pinned input and eval artifact behind a result must be in this repo — see [`RECIPE_REPRODUCIBILITY_PROTOCOL.md`](../docs/RECIPE_REPRODUCIBILITY_PROTOCOL.md) and the gate `scripts/test_recipe_provenance.py`.
+
 **Owner:** `omnimergekit/eval/` is the canonical home of every eval script.
 Do not write one-off eval shell scripts in `backup_models/scripts/` or on
 pods. The pod-side launcher is allowed to be a thin shell wrapper, but the

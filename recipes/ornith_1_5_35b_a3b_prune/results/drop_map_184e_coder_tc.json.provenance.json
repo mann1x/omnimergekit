@@ -1,0 +1,37 @@
+{
+ "argv": [
+  "/root/anaconda3/envs/omnimergekit/bin/python",
+  "recipes/qwen3_6_35b_a3b_prune/make_drop_map.py",
+  "--competence-map",
+  "/srv/dev-disk-by-uuid-f8b1803e-334f-4f4b-af3b-f802bb6883c5/backup_models/scripts/ornith_prune_results/results/competence_ornith35b_targeted.json",
+  "--drop-count",
+  "72",
+  "--score",
+  "tc",
+  "--agg",
+  "wmax",
+  "--cat-weight",
+  "corpus_targeted_lcb=1.5",
+  "--cat-weight",
+  "corpus_targeted_mpe=1.5",
+  "--floor-count",
+  "32",
+  "--mtp-strategy",
+  "global",
+  "-o",
+  "recipes/ornith_1_5_35b_a3b_prune/results/drop_map_184e_coder_tc.json"
+ ],
+ "cwd": "/srv/dev-disk-by-label-opt/dev/omnimergekit",
+ "script": "/srv/dev-disk-by-label-opt/dev/omnimergekit/recipes/qwen3_6_35b_a3b_prune/make_drop_map.py",
+ "script_sha256": "cf308a3831a7d37c65e270e4e61041bbf9c98d6a60072e74e165dc077a944b85",
+ "git_rev": "bb692cc05f6b181ae2adbd34b377fa5ee6f6f0b7",
+ "git_dirty_script": true,
+ "inputs": {
+  "/srv/dev-disk-by-uuid-f8b1803e-334f-4f4b-af3b-f802bb6883c5/backup_models/scripts/ornith_prune_results/results/competence_ornith35b_targeted.json": "1688122d48c4ab4a7bc40406cddf88126f35d64e0b390bc804788a5a2866fed3"
+ },
+ "output": "recipes/ornith_1_5_35b_a3b_prune/results/drop_map_184e_coder_tc.json",
+ "output_sha256": "e309f7fc3ab49dc17bc26de6e2899c6a34c64b5785cbbd78910ed156eb19d561",
+ "utc": "2026-12-01T15:19:30Z",
+ "note": "RECOVERED 2026-12-01: the original command was never committed; this command regenerates the shipped map content-identically (floor 31-33 match, 34 differs). Competence map input lives in backup_models (not in the repo, 9.5 MB): scripts/ornith_prune_results/results/competence_ornith35b_targeted.json, sha in inputs",
+ "output_bytes_identical_to_regeneration": true
+}

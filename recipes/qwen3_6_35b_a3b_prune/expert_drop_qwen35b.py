@@ -27,6 +27,9 @@ from pathlib import Path
 from safetensors import safe_open
 from safetensors.torch import save_file
 from tqdm import tqdm
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from omk_provenance import write_sidecar  # noqa: E402
 
 RE_EXPERT     = re.compile(r"^model\.language_model\.layers\.(\d+)\.mlp\.experts\.(gate_up_proj|down_proj)$")
 RE_GATE       = re.compile(r"^model\.language_model\.layers\.(\d+)\.mlp\.gate\.weight$")
@@ -236,6 +239,7 @@ def main():
                "preprocessor_config.json", "video_preprocessor_config.json", "vocab.json", "merges.txt"]:
         src = source_dir / fn
         if src.exists(): shutil.copy2(src, output_dir / fn)
+    write_sidecar(output_dir, inputs=[args.drop_map, source_dir / "model.safetensors.index.json"])
     print(f"Done: {n_sliced} tensors sliced, {n_dropped} dropped (unpacked MTP experts), "
           f"total {total_size/1e9:.1f} GB bf16 -> {output_dir}")
 

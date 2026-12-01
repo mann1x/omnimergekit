@@ -1,5 +1,7 @@
 # omnimergekit / docs
 
+> **Reproducibility (2026-12-01):** every script, exact command, pinned input and eval artifact behind a result must be in this repo — see [`RECIPE_REPRODUCIBILITY_PROTOCOL.md`](RECIPE_REPRODUCIBILITY_PROTOCOL.md) and the gate `scripts/test_recipe_provenance.py`.
+
 This directory is the **research log** for omnimergekit's gemma4 + 4b
 projects. Reading guide by track:
 
