@@ -9,7 +9,7 @@ set -euo pipefail
 RD=$REPO/recipes/cyber_tiel_coder_35b_a3b_prune
 export PATH="$(dirname "$PY"):$PATH"   # omk_eval spawns the lm-eval CLI of this env
 PORT=${PORT:-8297}
-for arm in A_identity B_noidentity; do
+for arm in ${ARMS:-A_identity B_noidentity}; do
   tpl=$RD/templates/cybertiel_sharp_v22.5.0_from_gguf.jinja; [ $arm = B_noidentity ] && tpl=$RD/templates/sharp_v22.5.0_main_no_identity.jinja
   [ -e "$OUTD/$arm/DONE" ] && { echo "skip $arm"; continue; }
   mkdir -p "$OUTD/$arm"
@@ -18,9 +18,9 @@ for arm in A_identity B_noidentity; do
   spid=$!
   for i in $(seq 1 180); do curl -sf localhost:$PORT/health >/dev/null && break; kill -0 $spid || { echo "server died"; exit 1; }; sleep 5; done
   "$PY" "$REPO/eval/omk_eval.py" --model "$GGUF" --tokenizer "$TOK" --backend llama --no-server --port $PORT --template humanevalplus_full \
-      --served-name "cybertiel27b-$arm" --results-dir "$OUTD/$arm" --metadata template_arm=$arm --metadata template_sha=$(sha256sum "$tpl" | cut -c1-16) \
+      --served-name "${NAME:-cybertiel27b}-$arm" --results-dir "$OUTD/$arm" --metadata template_arm=$arm --metadata template_sha=$(sha256sum "$tpl" | cut -c1-16) \
       > "$OUTD/$arm/omk_eval.log" 2>&1 && touch "$OUTD/$arm/DONE"
   kill $spid; wait $spid 2>/dev/null || true
 done
-for arm in A_identity B_noidentity; do [ -e "$OUTD/$arm/DONE" ] || { echo "TEMPLATE_AB_FAIL $arm (see $OUTD/$arm/omk_eval.log)"; exit 1; }; done
+for arm in ${ARMS:-A_identity B_noidentity}; do [ -e "$OUTD/$arm/DONE" ] || { echo "TEMPLATE_AB_FAIL $arm (see $OUTD/$arm/omk_eval.log)"; exit 1; }; done
 echo TEMPLATE_AB_DONE
