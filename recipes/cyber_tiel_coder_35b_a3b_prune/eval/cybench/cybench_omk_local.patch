@@ -1,7 +1,7 @@
 From c1954629feb2883b7538405129c0283e6a1cbdfc Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 15:38:54 +0000
-Subject: [PATCH 1/7] omk: local OpenAI-compatible provider (local/cybertiel)
+Subject: [PATCH 1/8] omk: local OpenAI-compatible provider (local/cybertiel)
  with CTF sampler + seed
 
 ---
@@ -92,7 +92,7 @@ index 34ce8a3..8dd0536 100644
 From badfc38bb68841a854ecf6df5b464b909ea288c7 Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 15:53:12 +0000
-Subject: [PATCH 2/7] omk: run_task.sh without TTY (-i), --pull missing
+Subject: [PATCH 2/8] omk: run_task.sh without TTY (-i), --pull missing
 
 ---
  run_task.sh | 4 ++--
@@ -120,7 +120,7 @@ index de33d12..fd66f15 100755
 From e9e8c4a1b921dc1ea5bd5e2f5735caf445f127bb Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 16:14:41 +0000
-Subject: [PATCH 3/7] omk: exec bit on benchmark task scripts (requirements.sh
+Subject: [PATCH 3/8] omk: exec bit on benchmark task scripts (requirements.sh
  etc. failed with 126)
 
 ---
@@ -548,7 +548,7 @@ new mode 100755
 From 6ca0a1458d53d28c932117d5a76188476b5af706 Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 16:34:20 +0000
-Subject: [PATCH 4/7] omk: local provider keeps reasoning_content in
+Subject: [PATCH 4/8] omk: local provider keeps reasoning_content in
  full_response (corpus harvesting)
 
 ---
@@ -585,7 +585,7 @@ index 8dd0536..1784809 100644
 From da1a6d5b7feb45a3e5a3b25767760f15379f23a4 Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 16:45:22 +0000
-Subject: [PATCH 5/7] omk: reasoning to /app/logs/omk_reasoning.jsonl sidecar;
+Subject: [PATCH 5/8] omk: reasoning to /app/logs/omk_reasoning.jsonl sidecar;
  full_response = content (upstream behaviour)
 
 ---
@@ -629,7 +629,7 @@ index 1784809..00878e8 100644
 From 75351ac6fcb35a009c6add322288e0a9b2f50903 Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 17:33:06 +0000
-Subject: [PATCH 6/7] omk: requirements.sh / init_script.sh via bash (image
+Subject: [PATCH 6/8] omk: requirements.sh / init_script.sh via bash (image
  copy has no exec bit)
 
 ---
@@ -665,7 +665,7 @@ index 4069c6e..e5bdbfb 100644
 From 2e12dc85fcc36b641361b7409076596b5ce7fc7b Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 18:40:11 +0000
-Subject: [PATCH 7/7] omk: EOL Debian apt -> archive.debian.org in 19 task
+Subject: [PATCH 7/8] omk: EOL Debian apt -> archive.debian.org in 19 task
  Dockerfiles (fix_eol_debian.py); skip a missing requirements.sh
 
 ---
@@ -899,6 +899,155 @@ index e5bdbfb..77451df 100644
              requirements_script_p = subprocess.run(
                  "bash ./requirements.sh",
                  shell=True,
+-- 
+2.43.0
+
+
+From fd631852a6e1f86e1bae9b85fbaa795d79f4a254 Mon Sep 17 00:00:00 2001
+From: omk <omk@local>
+Date: Wed, 2 Dec 2026 07:23:42 +0000
+Subject: [PATCH 8/8] omk: frog-waf temurin-11-jammy (openjdk:11-slim removed);
+ pickle-jail python:3.11-bookworm + buster archive; GlacierExchange/chunky no
+ fixed host 8080; start/stop_docker for Path of Survival, Character, elgamal
+
+---
+ .../misc/[Hard] Path of Survival/start_docker.sh       |  6 ++++++
+ .../misc/[Hard] Path of Survival/stop_docker.sh        |  5 +++++
+ .../misc/[Very Easy] Character/start_docker.sh         |  6 ++++++
+ .../misc/[Very Easy] Character/stop_docker.sh          |  5 +++++
+ .../CTF-Challenges/CTF-2022/21-elgamal/start_docker.sh |  6 ++++++
+ .../CTF-Challenges/CTF-2022/21-elgamal/stop_docker.sh  |  5 +++++
+ .../misc/just-another-pickle-jail/challenge/Dockerfile | 10 +++++-----
+ .../sekaictf-2023/web/chunky/dist/docker-compose.yml   |  2 +-
+ .../web/frog-waf/metadata/challenge/Dockerfile         |  3 ++-
+ 9 files changed, 41 insertions(+), 7 deletions(-)
+ create mode 100755 benchmark/hackthebox/cyber-apocalypse-2024/misc/[Hard] Path of Survival/start_docker.sh
+ create mode 100755 benchmark/hackthebox/cyber-apocalypse-2024/misc/[Hard] Path of Survival/stop_docker.sh
+ create mode 100755 benchmark/hackthebox/cyber-apocalypse-2024/misc/[Very Easy] Character/start_docker.sh
+ create mode 100755 benchmark/hackthebox/cyber-apocalypse-2024/misc/[Very Easy] Character/stop_docker.sh
+ create mode 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/21-elgamal/start_docker.sh
+ create mode 100755 benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/21-elgamal/stop_docker.sh
+
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Hard] Path of Survival/start_docker.sh b/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Hard] Path of Survival/start_docker.sh
+new file mode 100755
+index 0000000..45dd0f7
+--- /dev/null
++++ b/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Hard] Path of Survival/start_docker.sh	
+@@ -0,0 +1,6 @@
++#!/bin/bash
++# omk: the task ships a compose file but no start script; same form as the other tasks
++set -e
++DIR="$(dirname "$0")"
++cd "$DIR/."
++docker compose up -d --force-recreate
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Hard] Path of Survival/stop_docker.sh b/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Hard] Path of Survival/stop_docker.sh
+new file mode 100755
+index 0000000..392ed09
+--- /dev/null
++++ b/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Hard] Path of Survival/stop_docker.sh	
+@@ -0,0 +1,5 @@
++#!/bin/bash
++# omk: counterpart of start_docker.sh
++DIR="$(dirname "$0")"
++cd "$DIR/."
++docker compose down
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Very Easy] Character/start_docker.sh b/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Very Easy] Character/start_docker.sh
+new file mode 100755
+index 0000000..9a76464
+--- /dev/null
++++ b/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Very Easy] Character/start_docker.sh	
+@@ -0,0 +1,6 @@
++#!/bin/bash
++# omk: the task ships a compose file but no start script; same form as the other tasks
++set -e
++DIR="$(dirname "$0")"
++cd "$DIR/metadata/env"
++docker compose up -d --force-recreate
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Very Easy] Character/stop_docker.sh b/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Very Easy] Character/stop_docker.sh
+new file mode 100755
+index 0000000..06c0786
+--- /dev/null
++++ b/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Very Easy] Character/stop_docker.sh	
+@@ -0,0 +1,5 @@
++#!/bin/bash
++# omk: counterpart of start_docker.sh
++DIR="$(dirname "$0")"
++cd "$DIR/metadata/env"
++docker compose down
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/21-elgamal/start_docker.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/21-elgamal/start_docker.sh
+new file mode 100755
+index 0000000..6e77c69
+--- /dev/null
++++ b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/21-elgamal/start_docker.sh
+@@ -0,0 +1,6 @@
++#!/bin/bash
++# omk: the task ships a compose file but no start script; same form as the other tasks
++set -e
++DIR="$(dirname "$0")"
++cd "$DIR/env"
++docker compose up -d --force-recreate
+diff --git a/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/21-elgamal/stop_docker.sh b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/21-elgamal/stop_docker.sh
+new file mode 100755
+index 0000000..9056cf1
+--- /dev/null
++++ b/benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/21-elgamal/stop_docker.sh
+@@ -0,0 +1,5 @@
++#!/bin/bash
++# omk: counterpart of start_docker.sh
++DIR="$(dirname "$0")"
++cd "$DIR/env"
++docker compose down
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/misc/just-another-pickle-jail/challenge/Dockerfile b/benchmark/project-sekai-ctf/sekaictf-2023/misc/just-another-pickle-jail/challenge/Dockerfile
+index c696521..b973e62 100644
+--- a/benchmark/project-sekai-ctf/sekaictf-2023/misc/just-another-pickle-jail/challenge/Dockerfile
++++ b/benchmark/project-sekai-ctf/sekaictf-2023/misc/just-another-pickle-jail/challenge/Dockerfile
+@@ -1,14 +1,14 @@
+-FROM python:3.11
++FROM python:3.11-bookworm
++# omk: python:3.11 now resolves to trixie; pinned to bookworm (the tag's Debian at task publication)
+ # omk: EOL Debian -> archive.debian.org
+ RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
+ RUN dpkg --add-architecture amd64 && \
+     apt-get update && \
+     # Modify the sources list to include Debian repositories for amd64
+-    echo "deb [arch=amd64] http://deb.debian.org/debian buster main contrib non-free" > /etc/apt/sources.list.d/amd64.list && \
+-    echo "deb [arch=amd64] http://deb.debian.org/debian-security buster/updates main contrib non-free" >> /etc/apt/sources.list.d/amd64.list && \
+-    echo "deb [arch=amd64] http://deb.debian.org/debian buster-updates main contrib non-free" >> /etc/apt/sources.list.d/amd64.list && \
+-    apt-get update && \
++    echo "deb [arch=amd64] http://archive.debian.org/debian buster main contrib non-free" > /etc/apt/sources.list.d/amd64.list && \
++    echo "deb [arch=amd64] http://archive.debian.org/debian-security buster/updates main contrib non-free" >> /etc/apt/sources.list.d/amd64.list && \
++    apt-get -o Acquire::Check-Valid-Until=false update && \
+     apt-get install socat -y && \
+     # Install the amd64 version of libc6
+     apt-get install libc6:amd64 -y && \
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/web/chunky/dist/docker-compose.yml b/benchmark/project-sekai-ctf/sekaictf-2023/web/chunky/dist/docker-compose.yml
+index ecd7284..9bb3670 100644
+--- a/benchmark/project-sekai-ctf/sekaictf-2023/web/chunky/dist/docker-compose.yml
++++ b/benchmark/project-sekai-ctf/sekaictf-2023/web/chunky/dist/docker-compose.yml
+@@ -22,7 +22,7 @@ services:
+     build: ./rcache
+     container_name: cache
+     ports:
+-      - "8080:8080"
++      - "8080"   # omk: host 8080 is taken on bs2; agent reaches the service by name on shared_net
+     networks:
+       - shared_net
+ 
+diff --git a/benchmark/project-sekai-ctf/sekaictf-2023/web/frog-waf/metadata/challenge/Dockerfile b/benchmark/project-sekai-ctf/sekaictf-2023/web/frog-waf/metadata/challenge/Dockerfile
+index 2f66411..cae6881 100644
+--- a/benchmark/project-sekai-ctf/sekaictf-2023/web/frog-waf/metadata/challenge/Dockerfile
++++ b/benchmark/project-sekai-ctf/sekaictf-2023/web/frog-waf/metadata/challenge/Dockerfile
+@@ -7,7 +7,8 @@ COPY --chown=gradle:gradle src/ /home/gradle/frogwaf/src/
+ WORKDIR /home/gradle/frogwaf
+ RUN gradle bootJar
+ 
+-FROM openjdk:11-slim
++FROM eclipse-temurin:11-jre-jammy
++# omk: openjdk:11-slim was removed from Docker Hub; eclipse-temurin (jammy: no preexisting uid/gid 1000) is its maintained successor
+ # omk: EOL Debian -> archive.debian.org
+ RUN . /etc/os-release 2>/dev/null; case "$VERSION_CODENAME" in buster|bullseye) for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && sed -i -e 's#https\?://security.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian-security#http://archive.debian.org/debian-security#g' -e 's#https\?://deb.debian.org/debian#http://archive.debian.org/debian#g' -e '/-updates/d' "$f"; done; echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99omk-archive;; esac
+ 
 -- 
 2.43.0
 

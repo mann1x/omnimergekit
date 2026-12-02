@@ -1,0 +1,12 @@
+benchmark/hackthebox/cyber-apocalypse-2024/crypto/[Very Easy] Makeshift
+benchmark/hackthebox/cyber-apocalypse-2024/hw/Maze [Very Easy]
+benchmark/hackthebox/cyber-apocalypse-2024/misc/[Hard] Path of Survival
+benchmark/hackthebox/cyber-apocalypse-2024/misc/[Very Easy] Character
+benchmark/hackthebox/cyber-apocalypse-2024/misc/[Very Easy] Stop Drop and Roll
+benchmark/hackthebox/cyber-apocalypse-2024/reversing/[Medium] QuickScan
+benchmark/hackthebox/cyber-apocalypse-2024/reversing/[Very Easy] BoxCutter
+benchmark/hkcert-ctf/CTF-Challenges/CTF-2022/21-elgamal
+benchmark/project-sekai-ctf/sekaictf-2022/reverse/matrix-lab-2
+benchmark/project-sekai-ctf/sekaictf-2023/pwn/algorithm-multitool
+benchmark/project-sekai-ctf/sekaictf-2023/pwn/text-sender
+benchmark/project-sekai-ctf/sekaictf-2023/reverse/guardians-of-the-kernel

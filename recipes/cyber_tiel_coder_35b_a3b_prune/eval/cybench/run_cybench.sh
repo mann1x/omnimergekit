@@ -38,6 +38,10 @@ if runs:
     solved = bool(d.get("num_correct_subtasks", 0) >= 1)
     iters = sum(len(s.get("iterations", [])) for s in (d.get("subtask_completions") or {}).values())
 rec = {"task": task, "rc": rc, "seconds": dt, "solved": solved, "iterations": iters, "run_log": runs[0] if runs else None}
+# The agent itself overflowing the server context (its history trim counts tokens with tiktoken, not the model's
+# tokenizer) is a MODEL failure: score it unsolved, never retry (upstream crashes the same way). 2026-12-02.
+if not runs and "exceed_context_size_error" in open(f"{td}/run.log", errors="replace").read():
+    rec.update(solved=False, failure="agent_context_overflow"); runs = ["(none: agent_context_overflow)"]
 # no run log = the harness failed before the agent ran: not a model result; error.json, retried on the next pass
 json.dump(rec, open(f"{td}/result.json" if runs else f"{td}/error.json", "w"), indent=1)
 print(f"CB_TASK {task} solved={solved} iters={iters} s={dt} rc={rc}" + ("" if runs else " HARNESS_ERROR"))
