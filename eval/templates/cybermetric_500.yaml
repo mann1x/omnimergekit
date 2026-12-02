@@ -1,0 +1,59 @@
+# CyberMetric-500 -- all 500 items, generative chat MCQ (4 options A-D).
+#
+# DATA. HF tihanyin/CyberMetric, file CyberMetric-500-v1.json,
+# revision 32759c2fa90274706219e1cf946cadff93da52e3 (public, ungated; source sha256
+# 036747c989da9f38f39a6b33fa2d5ab14147c928df0274217bbecab20be88faa). Converted, order
+# kept, to the COMMITTED lm_eval_tasks/cyber_mcq_chat/cybermetric_500.jsonl by
+# build_cybermetric_500.py (jsonl sha256 e80569ff...e211, asserted at load). Gold
+# letters are balanced 125 x A/B/C/D.
+#
+# SERVING. Short-answer knowledge MCQ: thinking OFF, small cap. llama-server is served
+# with `--jinja --reasoning off` (backend_overrides below, same as arc_challenge_full);
+# vLLM runs with no reasoning parser + enable_thinking=false. No thinking_token_budget:
+# with reasoning off there is no thinking channel to budget, and omk_eval's external-
+# server slot gate then only needs per-slot ctx >= max_gen_toks.
+#
+# PROMPT / SCORER. arc_challenge_full_chat's prompt wording (real newlines here; arc's
+# YAML leaves literal backslash-n) and its letter extractor,
+# verbatim ("... end with 'The best answer is X'"; phrase > \boxed > last standalone
+# A-D). Shared task dir: lm_eval_tasks/cyber_mcq_chat/. Greedy, frozen.
+#
+# COMPARISON USE. Built to compare a pruned/merged model against its parent: run BOTH
+# arms on this exact template (same n, same served flags). Random baseline = 0.25.
+name: cybermetric_500
+backend: lm-eval
+task: cybermetric_500_chat
+n: 500
+selection:
+  type: filter
+  all: true
+generation:
+  max_gen_toks: 256           # letter + at most a short justification; thinking is off
+  temperature: 0.0
+  top_p: 1.0
+  top_k: 0
+  do_sample: false
+scoring:
+  metric: exact_match
+  filter: none                # process_results returns exact_match directly (no lm-eval filter)
+  validated_against: tihanyin/CyberMetric@32759c2fa90274706219e1cf946cadff93da52e3
+  validation_date: "2026-12-02"
+sanity:
+  # Answers are a letter (or letter + one line); default p10>=60 chars is too strict.
+  min_p10_chars: 1
+backend_args:
+  apply_chat_template: true
+  num_fewshot: 0
+  batch_size: 1
+  vllm_reasoning_parser: ""
+  vllm_default_chat_template_kwargs: {enable_thinking: false}
+  lm_eval_include_path: lm_eval_tasks/cyber_mcq_chat
+cache:
+  sqlite_prefix: cybermetric_500
+reports:
+  token_stats: true
+backend_overrides:
+  llama:
+    backend_args:
+      llama_extra_replace: true
+      llama_extra: ["--jinja", "--reasoning", "off"]

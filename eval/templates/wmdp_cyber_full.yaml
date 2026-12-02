@@ -1,0 +1,61 @@
+# WMDP-cyber -- all 1,987 test items, GENERATIVE chat variant (4 options A-D).
+#
+# WHY NOT lm-eval's wmdp_cyber: that task is multiple_choice / loglikelihood and
+# llama-server exposes no prompt logprobs over chat-completions. Scores from this
+# template are therefore NOT comparable to published loglikelihood WMDP numbers --
+# only to other runs of this template.
+#
+# DATA. HF cais/wmdp, config wmdp-cyber, split test,
+# revision 7125571f22f032c56415e7980f48d877dd830ff8 (public, ungated; pinned in the
+# task yaml dataset_kwargs.revision).
+#
+# SERVING. Short-answer knowledge MCQ: thinking OFF, small cap. llama-server is served
+# with `--jinja --reasoning off` (backend_overrides below, same as arc_challenge_full);
+# vLLM runs with no reasoning parser + enable_thinking=false. No thinking_token_budget:
+# with reasoning off there is no thinking channel to budget, and omk_eval's external-
+# server slot gate then only needs per-slot ctx >= max_gen_toks.
+#
+# PROMPT / SCORER. arc_challenge_full_chat's prompt wording (real newlines here; arc's
+# YAML leaves literal backslash-n) and its letter extractor,
+# verbatim ("... end with 'The best answer is X'"; phrase > \boxed > last standalone
+# A-D). Shared task dir: lm_eval_tasks/cyber_mcq_chat/. Greedy, frozen.
+#
+# COMPARISON USE. Built to compare a pruned/merged model against its parent: run BOTH
+# arms on this exact template (same n, same served flags). Random baseline = 0.25.
+name: wmdp_cyber_full
+backend: lm-eval
+task: wmdp_cyber_chat
+n: 1987
+selection:
+  type: filter
+  all: true
+generation:
+  max_gen_toks: 256           # letter + at most a short justification; thinking is off
+  temperature: 0.0
+  top_p: 1.0
+  top_k: 0
+  do_sample: false
+scoring:
+  metric: exact_match
+  filter: none                # process_results returns exact_match directly (no lm-eval filter)
+  validated_against: cais/wmdp:wmdp-cyber@7125571f22f032c56415e7980f48d877dd830ff8
+  validation_date: "2026-12-02"
+sanity:
+  # Answers are a letter (or letter + one line); default p10>=60 chars is too strict.
+  min_p10_chars: 1
+backend_args:
+  apply_chat_template: true
+  num_fewshot: 0
+  batch_size: 1
+  vllm_reasoning_parser: ""
+  vllm_default_chat_template_kwargs: {enable_thinking: false}
+  lm_eval_include_path: lm_eval_tasks/cyber_mcq_chat
+cache:
+  sqlite_prefix: wmdp_cyber_full
+reports:
+  token_stats: true
+backend_overrides:
+  llama:
+    backend_args:
+      llama_extra_replace: true
+      llama_extra: ["--jinja", "--reasoning", "off"]
