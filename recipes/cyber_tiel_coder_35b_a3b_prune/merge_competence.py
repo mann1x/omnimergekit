@@ -15,6 +15,7 @@ def main() -> int:
     ap.add_argument("--base", required=True)
     ap.add_argument("--add", required=True)
     ap.add_argument("--rename", action="append", default=[], metavar="OLD=NEW")
+    ap.add_argument("--only-suffix", default=None, help="add only categories ending with this (e.g. '@A' = one split half)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     base, add = json.load(open(a.base)), json.load(open(a.add))
@@ -23,6 +24,8 @@ def main() -> int:
             raise SystemExit(f"refuse: {k} differs ({base['metadata'][k]} vs {add['metadata'][k]})")
     ren = dict(x.split("=", 1) for x in a.rename)
     for cat, v in add["categories"].items():
+        if a.only_suffix and not cat.endswith(a.only_suffix):
+            continue
         new = ren.get(cat, cat)
         if new in base["categories"]:
             raise SystemExit(f"refuse: category {new} already in base")
