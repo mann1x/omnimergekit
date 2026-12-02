@@ -287,6 +287,17 @@ def selftest() -> int:
     return 1 if fails else 0
 
 
+def chat_instruction(prompt: str, lang: str) -> str:
+    """The exact user turn chat mode sends (imported by corpus builders that must
+    re-render what the model was asked, e.g. the Cyber-Tiel protect corpus)."""
+    return (
+        f"Complete the following {lang} function. Reply with ONLY the complete "
+        f"function implementation in a single Markdown code block — include the "
+        f"signature exactly as given, write the full body, and do NOT add any "
+        f"explanation, example usage, or test code.\n\n```{lang}\n{prompt}\n```"
+    )
+
+
 def make_chat_request(chat_url: str, prompt: str, lang: str, max_tokens: int,
                       model_name: str, timeout: int = 600,
                       max_retries: int = 6,
@@ -294,12 +305,7 @@ def make_chat_request(chat_url: str, prompt: str, lang: str, max_tokens: int,
                       top_k: int = 0) -> str:
     """Chat completion (defaults greedy). Returns the assistant content (code
     extracted by the caller). Same retry/backoff policy as make_request."""
-    instruction = (
-        f"Complete the following {lang} function. Reply with ONLY the complete "
-        f"function implementation in a single Markdown code block — include the "
-        f"signature exactly as given, write the full body, and do NOT add any "
-        f"explanation, example usage, or test code.\n\n```{lang}\n{prompt}\n```"
-    )
+    instruction = chat_instruction(prompt, lang)
     payload = {
         "model": model_name,
         "messages": [{"role": "user", "content": instruction}],

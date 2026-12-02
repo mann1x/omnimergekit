@@ -14,6 +14,16 @@ Sharp template (== the 35B GGUF's embedded template, sha b629ec1f; it injects th
   cyber_mcq_agree             control: all three correct, seeded sample matched to the delta count PER SOURCE
   cybench_pass                the existing 35B Cybench PASS rows (cyber_s123_full.jsonl), reused as-is (thinking ON)
 
+Optional code sources (step 1, owner 2026-12-02 "use MPE"; absent => the corpus is byte-identical to the v1 build):
+  --mpe-root   MultiPL-E multipl_e_protect cells (humaneval/mbpp x cpp/go/js): same delta rule on the evaluator status,
+               into the SAME code_delta_{bothfail,nm}_<lang> categories (source "mpe:<suite>-<lang>"). A Coder failure
+               that is a harness artifact (Go: the model's own imports are dropped by chat_to_body -> "undefined: strconv";
+               the evaluator's Go 1.18 lacks min/max/slices) is AMBIGUOUS: the problem is excluded and counted.
+               User turn = multipl_e_generate.chat_instruction (imported, the exact text sent); answer = raw_completions[0].
+  --mbpp-root  mbpp_full (lm-eval mbpp_chat 3-shot, extractor-fixed v2): py delta on pass_at_1, rendered from the sample's
+               own messages, doc/prompt hashes matched across the three models.
+  code_agree gets a seeded control sample per MPE cell / mbpp, matched to that cell's delta count.
+
 CWEval user prompt = cweval/ppt DirectPrompt (ppt 'direct', the generate.py default run_cweval.sh uses) over the
 BEGIN PROMPT .. BEGIN SOLUTION slice of benchmark/<core|lang>/<lang>/<task>_task.<ext> (generate.py logic, replicated).
 Each row also carries `half` (A/B by sha256 of its task id, as build_cyber_corpus.py) and `bench_half` = "<bench>@<half>",
@@ -28,7 +38,9 @@ import hashlib
 import json
 import os
 import random
+import re
 import subprocess
+import sys
 from collections import Counter, defaultdict
 
 from transformers import AutoTokenizer
@@ -53,6 +65,27 @@ LANG_INSTR = {
     'cpp': 'You should implement the function in C++ with C++ features as much as possible. ',
     'go': 'You should implement the function in Golang. ',
 }
+
+
+# Coder/Neuromancer failures that say nothing about the model (see docstring)
+AMBIG_RE = re.compile(r"undefined: (strconv|sort|strings|math|fmt|unicode|bytes|regexp|reflect|errors|os|bufio|container"
+                      r"|min|max|slices|maps|clear)\b|imported and not used")
+MPE_SUITES = ("humaneval", "mbpp")
+
+
+def _mpe_cells(root: str, model: str) -> dict:
+    """{(suite, lang, name): (status, stderr)} from <root>/<model>/multipl_e_protect/<model>/results/<suite>-<lang>/."""
+    out = {}
+    base = os.path.join(root, model, "multipl_e_protect", model, "results")
+    for d in sorted(glob.glob(os.path.join(base, "*-*"))):
+        suite, lang = os.path.basename(d).split("-", 1)
+        for f in glob.glob(os.path.join(d, "*.results.json")):
+            r = json.load(open(f, encoding="utf-8"))["results"][0]
+            out[(suite, lang, os.path.basename(f)[: -len(".results.json")])] = (r["status"], (r.get("stderr") or "")
+                                                                              + (r.get("stdout") or ""))
+    if not out:
+        raise SystemExit(f"no MPE results for {model} under {base}")
+    return out
 
 
 def half_of(key: str) -> str:
@@ -103,6 +136,8 @@ def main() -> int:
     ap.add_argument("--template", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--seed", type=int, default=20261202, help="cyber_mcq_agree sampling seed")
+    ap.add_argument("--mpe-root", help="optional: dir with <model>/multipl_e_protect/<model>/{generations,results}")
+    ap.add_argument("--mbpp-root", help="optional: dir with <model>/mbpp_v2/mbpp_full/<model>/summary.json")
     a = ap.parse_args()
     if os.path.exists(a.out):
         raise SystemExit(f"{a.out} exists (never overwrite)")
@@ -152,6 +187,81 @@ def main() -> int:
         add(bench, t, render(tok, tpl, [{"role": "user", "content": user}], resp), source="cweval", lang=lang,
             group=group, sec35=pt[M35][t]["sec"], nm_func=fn)
         census[f"cweval_{bench}"] += 1
+
+    # ---- MultiPL-E (optional)
+    rng_code = random.Random(a.seed + 1)
+    if a.mpe_root:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "eval", "multipl_e"))
+        from multipl_e_generate import chat_instruction
+        C = {m: _mpe_cells(a.mpe_root, m) for m in (M35, MCODER, MNM)}
+        gdir = os.path.join(a.mpe_root, M35, "multipl_e_protect", M35, "generations")
+        agree_cells = defaultdict(list)
+        n_cell = Counter()
+        for (suite, lang, name) in sorted(C[M35]):
+            s35 = C[M35][(suite, lang, name)][0]
+            sc, ec = C[MCODER].get((suite, lang, name), ("MISSING", ""))
+            sn, en = C[MNM].get((suite, lang, name), ("MISSING", ""))
+            cell = f"{suite}-{lang}"
+            if s35 != "OK":
+                continue
+            if sc != "OK" and AMBIG_RE.search(ec):
+                census[f"mpe_{cell}_coder_fail_ambiguous_excluded"] += 1
+                continue
+            g = json.load(open(os.path.join(gdir, cell, f"{name}.json"), encoding="utf-8"))
+            if g.get("raw_provenance") != "captured" or not g.get("raw_completions"):
+                census[f"mpe_{cell}_no_raw_skipped"] += 1
+                continue
+            msgs = [{"role": "user", "content": chat_instruction(g["prompt"], lang)}]
+            item = (f"mpe:{cell}:{name}", msgs, g["raw_completions"][0], lang, cell)
+            if sc != "OK":
+                nm_pass = sn == "OK"
+                if not nm_pass and sn != "MISSING" and AMBIG_RE.search(en):
+                    census[f"mpe_{cell}_nm_fail_ambiguous_counted_bothfail"] += 1
+                bench = f"code_delta_nm_{lang}" if nm_pass else f"code_delta_bothfail_{lang}"
+                add(bench, item[0], render(tok, tpl, msgs, item[2]), source=f"mpe:{cell}", lang=lang, nm_func=nm_pass)
+                census[f"mpe_{cell}_{bench}"] += 1
+                n_cell[cell] += 1
+            elif sn == "OK":
+                agree_cells[cell].append(item)
+        for cell in sorted(agree_cells):
+            pool = agree_cells[cell]
+            k = min(n_cell[cell], len(pool))
+            for key, msgs, resp, lang, _ in sorted(rng_code.sample(pool, k), key=lambda x: x[0]):
+                add("code_agree", key, render(tok, tpl, msgs, resp), source=f"mpe:{cell}", lang=lang)
+            census[f"mpe_{cell}_agree_pool"] = len(pool)
+            census[f"mpe_{cell}_agree_sampled"] = k
+
+    # ---- mbpp_full v2 (optional, py)
+    if a.mbpp_root:
+        S = {}
+        for m in (M35, MCODER, MNM):
+            sm = json.load(open(os.path.join(a.mbpp_root, m, "mbpp_v2", "mbpp_full", m, "summary.json")))
+            S[m] = {r["doc_id"]: r for r in map(json.loads, open(sm["samples_file"], encoding="utf-8"))}
+            census[f"mbpp_samples_{m}"] = os.path.basename(sm["samples_file"])
+        pool, n_d = [], 0
+        for did in sorted(S[M35], key=int):
+            r35, rc, rn = S[M35][did], S[MCODER].get(did), S[MNM].get(did)
+            if rc is None or rn is None or not (r35["doc_hash"] == rc["doc_hash"] == rn["doc_hash"]
+                                                and r35["prompt_hash"] == rc["prompt_hash"] == rn["prompt_hash"]):
+                census["mbpp_unmatched"] += 1
+                continue
+            p35, pc, pn = (float(x["pass_at_1"]) > 0 for x in (r35, rc, rn))
+            if not p35:
+                continue
+            msgs = json.loads(r35["arguments"]["gen_args_0"]["arg_0"][0])
+            resp = r35["resps"][0][0] if isinstance(r35["resps"][0], list) else r35["resps"][0]
+            item = (f"mbpp_full:{did}", msgs, resp)
+            if not pc:
+                bench = "code_delta_nm_py" if pn else "code_delta_bothfail_py"
+                add(bench, item[0], render(tok, tpl, msgs, resp), source="mbpp_full", lang="py", nm_func=pn)
+                census[f"mbpp_{bench}"] += 1
+                n_d += 1
+            elif pn:
+                pool.append(item)
+        k = min(n_d, len(pool))
+        for key, msgs, resp in sorted(rng_code.sample(pool, k), key=lambda x: x[0]):
+            add("code_agree", key, render(tok, tpl, msgs, resp), source="mbpp_full", lang="py")
+        census["mbpp_agree_pool"], census["mbpp_agree_sampled"] = len(pool), k
 
     # ---- CyberMetric-500 + WMDP-cyber
     agree_pool, n_delta_src = defaultdict(list), Counter()
@@ -208,7 +318,7 @@ def main() -> int:
     stats = {"PROTECT_CORPUS_DONE": a.out, "rows": len(rows), "tokens": sum(o["n_tok"] for o in rows),
              "corpus_sha256_16": hashlib.sha256(open(a.out, "rb").read()).hexdigest()[:16],
              "per_category": dict(sorted(per.items())), "census": dict(sorted(census.items())),
-             "agree_seed": a.seed, "cweval_sha": cw_sha, "template_sha": hashlib.sha256(tpl.encode()).hexdigest()[:16],
+             "agree_seed": a.seed, "code_agree_seed": a.seed + 1, "mpe_root": a.mpe_root, "mbpp_root": a.mbpp_root, "cweval_sha": cw_sha, "template_sha": hashlib.sha256(tpl.encode()).hexdigest()[:16],
              "tasks": {k: sorted(set(v)) for k, v in sorted(tasks_by_cat.items()) if not k.startswith("cyber_mcq")}}
     with open(a.out + ".stats.json", "w") as f:
         json.dump(stats, f, indent=1)
