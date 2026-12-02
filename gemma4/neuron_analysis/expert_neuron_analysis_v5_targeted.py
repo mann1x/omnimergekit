@@ -162,6 +162,8 @@ def _new_per_layer_tracker(num_layers: int, num_experts: int, intermediate_size:
 # for expert-drop maps (make_drop_map --score tc, its default). wnorm/rnorm/
 # neuron_act stay 0 — for those, run the full path (drop --tc-only).
 _TC_ONLY = False
+# Tier-C --corpus-score-after: bool [T] mask of the current chunk's positions that count (None = all). tc-only path only.
+_TC_MASK = None
 
 
 def make_hooks(model, num_layers: int, tracker: list[list[dict]], weight: float):
@@ -184,7 +186,8 @@ def make_hooks(model, num_layers: int, tracker: list[list[dict]], weight: float)
                 n = module.num_experts
                 if _TC_ONLY:
                     with torch.no_grad():
-                        counts = torch.bincount(top_k_idx.reshape(-1), minlength=n).cpu()
+                        idx = top_k_idx if _TC_MASK is None else top_k_idx[_TC_MASK.to(top_k_idx.device)]
+                        counts = torch.bincount(idx.reshape(-1), minlength=n).cpu()
                     row = tracker[layer_idx]
                     for e in counts.nonzero(as_tuple=True)[0].tolist():
                         row[e]["tc"] += int(int(counts[e]) * weight)
@@ -381,7 +384,7 @@ def tier_b_run(model, tokenizer, num_layers, num_experts, intermediate_size,
 def corpus_run(model, tokenizer, num_layers, num_experts, intermediate_size,
                corpus_path, text_field, cat_field, max_samples, window, overlap,
                apply_template, all_cats: dict, done_keys: set,
-               checkpoint_cb=None, checkpoint_every: int = 1) -> None:
+               checkpoint_cb=None, checkpoint_every: int = 1, score_after: str | None = None) -> None:
     """Tier-C: routing-frequency profile over a plain calibration corpus.
 
     Each JSONL row's `text_field` is replayed through the model with the same
@@ -389,7 +392,17 @@ def corpus_run(model, tokenizer, num_layers, num_experts, intermediate_size,
     into `all_cats[f"corpus_{<cat_field>}"]`. No pass/completion split and no
     generation — just hook-replay, so it works for any arch (Gemma or Qwen) and
     any corpus. Rows longer than `window` are chunked (overlap MUST be 0, see the
-    Tier-B council-bug-#2 note). Resumes via `done_keys` (`"corpus/<cat>/<i>"`)."""
+    Tier-B council-bug-#2 note). Resumes via `done_keys` (`"corpus/<cat>/<i>"`).
+
+    score_after (tc-only): the whole row is still forwarded (same context), but only tokens whose char offset starts at or
+    after the end of the LAST occurrence of `score_after` are counted (e.g. "<|im_start|>assistant\n" = the final answer).
+    Rows without the marker are skipped and counted."""
+    global _TC_MASK
+    if score_after is not None and not _TC_ONLY:
+        raise SystemExit("--corpus-score-after needs --tc-only")
+    if score_after is not None and overlap:
+        raise SystemExit("--corpus-score-after needs --window-overlap 0 (mask slices assume disjoint chunks)")
+    n_no_marker = 0
     samples = []
     with open(corpus_path) as f:
         for line in f:
@@ -419,6 +432,22 @@ def corpus_run(model, tokenizer, num_layers, num_experts, intermediate_size,
                 return_dict=True, add_generation_prompt=True)["input_ids"]
         else:
             ids = tokenizer(txt, return_tensors="pt")["input_ids"]
+        mask = None
+        if score_after is not None:
+            cut = txt.rfind(score_after)
+            if apply_template or cut < 0:
+                n_no_marker += 1
+                done_keys.add(item_key)
+                continue
+            cut += len(score_after)
+            enc = tokenizer(txt, return_offsets_mapping=True)
+            if enc["input_ids"] != ids[0].tolist():
+                raise SystemExit(f"offset tokenization differs for row {si}")
+            mask = torch.tensor([st >= cut for st, _ in enc["offset_mapping"]], dtype=torch.bool)
+            if not bool(mask.any()):
+                n_no_marker += 1
+                done_keys.add(item_key)
+                continue
         ids = ids.to(model.device)
         cat_key = f"corpus_{cat}"
         if cat_key not in all_cats:
@@ -428,10 +457,15 @@ def corpus_run(model, tokenizer, num_layers, num_experts, intermediate_size,
         t0 = time.time()
         hooks = make_hooks(model, num_layers, tracker, weight=1.0)
         try:
+            pos = 0
             for chunk_ids in chunk_input(ids, window, overlap):
                 n_chunks += 1
+                L = chunk_ids.shape[1]
+                _TC_MASK = None if mask is None else mask[pos:pos + L]
+                pos += L
                 forward_pass(model, chunk_ids)
         finally:
+            _TC_MASK = None
             for h in hooks:
                 h.remove()
         done_keys.add(item_key)
@@ -443,6 +477,8 @@ def corpus_run(model, tokenizer, num_layers, num_experts, intermediate_size,
             print(f"  [Tier-C {si+1}/{total}] cat={cat} len={ids.shape[1]} "
                   f"chunks={n_chunks} dt={time.time()-t0:.1f}s "
                   f"(elapsed {el:.0f}m ETA {eta:.0f}m)", flush=True)
+    if score_after is not None:
+        print(f"[Tier-C] score_after={score_after!r}: {n_no_marker} rows skipped (no marker / nothing after it)", flush=True)
 
 
 def serialize(categories: dict[str, list], num_layers: int, num_experts: int) -> dict:
@@ -579,6 +615,9 @@ def main():
     ap.add_argument("--probe", action="store_true",
                     help="Load model, attach expert hooks, run one short forward to verify "
                          "the hook points accumulate tc, then exit (writes nothing).")
+    ap.add_argument("--corpus-score-after", default=None,
+                    help="Tier-C + --tc-only: count only tokens after the LAST occurrence of this string in each row "
+                         "(whole row still forwarded), e.g. '<|im_start|>assistant\\n'. Default: all tokens.")
     ap.add_argument("--tc-only", action="store_true",
                     help="Record ONLY routing frequency (tc) via a GPU bincount — no per-expert "
                          "forward, no neuron_act, tiny checkpoint. ~100x faster on 256-expert "
@@ -760,7 +799,8 @@ def main():
                    args.corpus, args.corpus_text_field, args.corpus_cat_field,
                    args.corpus_max_samples, args.window_tokens, args.window_overlap,
                    args.corpus_apply_template, all_cats, done_keys,
-                   checkpoint_cb=_ckpt_cb_c, checkpoint_every=args.checkpoint_every)
+                   checkpoint_cb=_ckpt_cb_c, checkpoint_every=args.checkpoint_every,
+                   score_after=args.corpus_score_after)
         save = {
             "metadata": {
                 "model": args.model, "mode": "corpus", "tc_only": args.tc_only,
@@ -769,6 +809,7 @@ def main():
                 "corpus": args.corpus, "corpus_text_field": args.corpus_text_field,
                 "corpus_cat_field": args.corpus_cat_field,
                 "corpus_apply_template": args.corpus_apply_template,
+                "corpus_score_after": args.corpus_score_after,
                 "window_tokens": args.window_tokens, "window_overlap": args.window_overlap,
                 "device": args.device, "dtype": args.dtype,
                 "categories": list(all_cats.keys()),
