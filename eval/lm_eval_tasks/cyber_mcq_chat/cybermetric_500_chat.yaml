@@ -18,6 +18,11 @@ generation_kwargs:
   max_gen_toks: 256
   do_sample: false
   temperature: 0.0
+  # Thinking OFF per REQUEST too (lm-eval forwards unknown gen kwargs into the
+  # chat body; vLLM and llama-server --jinja both honor chat_template_kwargs), so
+  # the bench stays thinking-off even on an external server whose default is on.
+  chat_template_kwargs:
+    enable_thinking: false
   until:
     - "</s>"
     - "<|im_end|>"
