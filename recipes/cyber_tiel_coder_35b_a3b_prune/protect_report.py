@@ -67,9 +67,10 @@ def add_mat(a, b):
 
 
 def halves_view(cats, L, E):
-    """{view: {cat: tc}} for view in full / A / B (A/B only when every category has both halves)."""
+    """{view: {cat: tc}} for view in full / A / B. A/B exist when any category was split; a category whose rows all
+    hashed to one half gets a zero matrix for the other (small categories, e.g. 1-3 rows)."""
     views = {"full": {}}
-    have_halves = all({"A", "B"} <= set(h) for h in cats.values())
+    have_halves = any({"A", "B"} & set(h) for h in cats.values()) and "all" not in {k for h in cats.values() for k in h}
     if have_halves:
         views["A"], views["B"] = {}, {}
     for c, hs in cats.items():
@@ -78,7 +79,8 @@ def halves_view(cats, L, E):
             tot = m if tot is None else add_mat(tot, m)
         views["full"][c] = tot
         if have_halves:
-            views["A"][c], views["B"][c] = hs["A"], hs["B"]
+            z = [[0] * E for _ in range(L)]
+            views["A"][c], views["B"][c] = hs.get("A", z), hs.get("B", z)
     return views
 
 
