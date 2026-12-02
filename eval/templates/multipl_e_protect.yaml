@@ -1,6 +1,7 @@
 # MultiPL-E delta corpus for the Cyber-Tiel expert-protect analysis (owner 2026-12-02: "use MPE").
 #
-# Full HumanEval + MBPP translated splits for cpp, go, js, py (the CWEval-gap languages; MultiPL-E has no C).
+# Full HumanEval + MBPP translated splits for cpp, go, js (CWEval-gap languages; MultiPL-E has no C and no Python --
+# Python is its source language; the chain runs mbpp_full (500, Python) next to it for the py delta).
 # Run on the 35B, the Coder-27B and Neuromancer-27B; the problems the 35B passes and a 27B fails become
 # the code_delta rows of the next protect map (the 43-row CWEval delta set was too small: half Jaccard 0.53).
 # Served like the cyber evals: llama-server --jinja --reasoning off, Q8_0, greedy.
@@ -10,7 +11,7 @@ task: multipl_e
 n: 0                        # full split
 selection:
   type: langs
-  langs: [cpp, go, js, py]
+  langs: [cpp, go, js]
   suites: [humaneval, mbpp]
 generation:
   mode: chat

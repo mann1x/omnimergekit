@@ -5,7 +5,8 @@
 #    skips every task that already has result.json, so the same command redoes only that task;
 # 2) MultiPL-E smoke on the 35B (multipl_e_protect_smoke: 10/cell, chat extraction never validated on cpp/go/py) with a
 #    gate: every cell must score >= 4/10 on the 35B, else MPE_SMOKE_FAIL and stop;
-# 3) multipl_e_protect (HumanEval + MBPP x cpp/go/js/py, full) on 35B, Coder-27B, Neuromancer-27B.
+# 3) multipl_e_protect (HumanEval + MBPP x cpp/go/js, full) + mbpp_full (500, Python; cap 4096 like the MCQ evals,
+#    slots are 8k) on 35B, Coder-27B, Neuromancer-27B. MultiPL-E has no Python split.
 # Markers: MPE_*.
 set -uo pipefail
 D=/mnt/sdc/ml/cybertiel; REPO=/srv/ml/repos/omnimergekit; RD=$REPO/recipes/cyber_tiel_coder_35b_a3b_prune
@@ -48,7 +49,7 @@ python3 - "$O" <<'PY' || { echo "[$(ts)] MPE_SMOKE_FAIL gate (a cell < 4/10 on t
 import glob, json, sys
 f = sorted(glob.glob(f"{sys.argv[1]}/**/mpe_result.json", recursive=True)); d = json.load(open(f[-1])) if f else {}
 L = d.get("langs", {}); bad = [k for k, v in L.items() if (v.get("n_pass") or 0) < 4]
-sys.exit(1 if len(L) != 8 or bad else 0)
+sys.exit(1 if len(L) != 6 or bad else 0)
 PY
 for m in "cybertiel-35b|$G35|$TOK" \
          "cybertiel-27b-coder|$G/Cyber-Tiel-Coder-27B-A3B-Q8_0.gguf|$TOK" \
@@ -57,6 +58,9 @@ for m in "cybertiel-35b|$G35|$TOK" \
   O=$D/eval_mpe/$name; mkdir -p $O
   serve $name "$gguf" $O || { echo "[$(ts)] MPE_SERVER_FAIL $name"; continue; }
   mpe $name "$gguf" "$tok" multipl_e_protect $O && echo "[$(ts)] MPE_OK $name $(result $O)" || echo "[$(ts)] MPE_FAIL $name $(result $O)"
+  ( cd $REPO/eval && taskset -c 0-15 $PYO omk_eval.py --model "$gguf" --tokenizer "$tok" --served-name $name --template mbpp_full --backend llama --no-server --port $PORT --results-dir $O --metadata generation.max_gen_toks=4096 ) > $O/mbpp_full.log 2>&1 \
+    && echo "[$(ts)] MPE_OK $name mbpp_full $(python3 -c "import json,glob;f=glob.glob('$O/**/mbpp*/**/summary.json',recursive=True) or glob.glob('$O/**/summary.json',recursive=True);print(json.load(open(sorted(f)[-1])).get('score') if f else 'no-summary')" 2>/dev/null)" \
+    || echo "[$(ts)] MPE_FAIL $name mbpp_full"
   kill $spid; wait $spid 2>/dev/null
 done
 echo "[$(ts)] MPE_DONE"
