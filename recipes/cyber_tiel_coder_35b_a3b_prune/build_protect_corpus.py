@@ -40,7 +40,7 @@ import os
 import random
 import re
 import subprocess
-import sys
+import ast
 from collections import Counter, defaultdict
 
 from transformers import AutoTokenizer
@@ -86,6 +86,18 @@ def _mpe_cells(root: str, model: str) -> dict:
     if not out:
         raise SystemExit(f"no MPE results for {model} under {base}")
     return out
+
+
+def _load_chat_instruction():
+    """multipl_e_generate.chat_instruction, compiled from its source alone: the module imports `datasets`/`requests` at
+    top level, which the tokenizer env does not have; the instruction text stays single-sourced."""
+    src_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "eval", "multipl_e",
+                            "multipl_e_generate.py")
+    tree = ast.parse(open(src_path, encoding="utf-8").read())
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "chat_instruction")
+    ns: dict = {}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), src_path, "exec"), ns)
+    return ns["chat_instruction"]
 
 
 def half_of(key: str) -> str:
@@ -191,8 +203,7 @@ def main() -> int:
     # ---- MultiPL-E (optional)
     rng_code = random.Random(a.seed + 1)
     if a.mpe_root:
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "eval", "multipl_e"))
-        from multipl_e_generate import chat_instruction
+        chat_instruction = _load_chat_instruction()
         C = {m: _mpe_cells(a.mpe_root, m) for m in (M35, MCODER, MNM)}
         gdir = os.path.join(a.mpe_root, M35, "multipl_e_protect", M35, "generations")
         agree_cells = defaultdict(list)
