@@ -17,7 +17,7 @@ GGUF=$G/Cyber-Tiel-Coder-35B-A3B-Q8_0.gguf TOK=/mnt/sdc/ml/models/Cyber-Tiel-Cod
   taskset -c 0-15 bash $RD/eval/template_ab.sh > $D/eval_he_35b.log 2>&1 && echo "[$(ts)] CE_OK cybertiel-35b humanevalplus $(python3 -c "import json,glob;f=glob.glob('$D/eval_he_35b/A_identity/**/summary.json',recursive=True);print(json.load(open(f[0])).get('score') if f else 'no-summary')")" || echo "[$(ts)] CE_FAIL cybertiel-35b humanevalplus"
 for m in "cybertiel-35b|$G/Cyber-Tiel-Coder-35B-A3B-Q8_0.gguf|/mnt/sdc/ml/models/Cyber-Tiel-Coder-27B-A3B" \
          "cybertiel-27b-coder|$G/Cyber-Tiel-Coder-27B-A3B-Q8_0.gguf|/mnt/sdc/ml/models/Cyber-Tiel-Coder-27B-A3B" \
-         "cybertiel-27b-neuromancer|$G/Cyber-Tiel-Coder-27B-Neuromancer-Q8_0.gguf|/mnt/sdc/ml/models/Cyber-Tiel-Coder-27B-Neuromancer"; do
+         "cybertiel-27b-neuromancer|$G/Cyber-Tiel-Neuromancer-27B-A3B-Q8_0.gguf|/mnt/sdc/ml/models/Cyber-Tiel-Neuromancer-27B-A3B"; do
   IFS='|' read -r name gguf tok <<< "$m"
   [ -s "$gguf" ] || { echo "[$(ts)] CE_SKIP $name (no gguf)"; continue; }
   O=$D/eval_cyber/$name; mkdir -p $O

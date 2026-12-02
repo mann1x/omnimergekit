@@ -1,5 +1,5 @@
 #!/bin/bash
-# Cyber-Tiel-Coder-27B-Neuromancer (owner 2026-12-02 "proceed, we evaluate; the cyber version will be ...-Neuromancer").
+# Cyber-Tiel-Neuromancer-27B-A3B (owner 2026-12-02 "proceed, we evaluate; the cyber version will be ...-Neuromancer").
 # 1 wait Cybench 35B s2-3 + retry pass; 2 cyber corpus (all 3 seeds, full + split halves) -> tc maps (GPU1) -> drop map
 # coder + corpus_targeted_cyber 1.5, movement vs coder + noise; 3 build (CPU slice) + Coder-27B tokenizer/template files,
 # BF16 GGUF, Q8_0 (same llama-quantize call as the Coder 27B); 4 quick test: HE+ arm A (same basis as Coder 0.8232) +
@@ -8,7 +8,7 @@ set -uo pipefail
 D=/mnt/sdc/ml/cybertiel; REPO=/srv/ml/repos/omnimergekit; RD=$REPO/recipes/cyber_tiel_coder_35b_a3b_prune
 PYT=/srv/ml/envs/envs/omk-modelopt/bin/python; PYO=/srv/ml/envs/envs/omnimergekit/bin/python; LLAMA=/mnt/sdc/ml/llama.cpp-b12386
 SRC=/mnt/sdc/ml/models/Huihui-Ornith-1.5-35B-A3B-abliterated; CODER=/mnt/sdc/ml/models/Cyber-Tiel-Coder-27B-A3B
-NM=Cyber-Tiel-Coder-27B-Neuromancer; NMD=/mnt/sdc/ml/models/$NM; G=$D/gguf
+NM=Cyber-Tiel-Neuromancer-27B-A3B; NMD=/mnt/sdc/ml/models/$NM; G=$D/gguf
 TPL=$RD/templates/cybertiel_sharp_v22.5.0_from_gguf.jinja; E=$D/neuromancer; mkdir -p $E; ts(){ date -u +%FT%TZ; }
 export CUDA_VISIBLE_DEVICES=1
 # 1. wait for the Cybench queue (4b = s2-3, then 5b = retry/top-up over s1-3)
