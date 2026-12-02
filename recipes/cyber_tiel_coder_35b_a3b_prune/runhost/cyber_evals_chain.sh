@@ -12,6 +12,9 @@ P=$(cat $D/neuromancer_pipeline.pid)
 for i in $(seq 1 4320); do kill -0 $P 2>/dev/null || break; sleep 20; done
 kill -0 $P 2>/dev/null && { echo "[$(ts)] CE_ABORT pipeline still running after 24h"; exit 1; }
 echo "[$(ts)] CE_START after pipeline: $(grep -E 'NM_DONE|FAIL|ABORT' $D/neuromancer_pipeline.log | tail -1)"
+# 35B HE+ (owner 2026-12-02): same basis as the Coder-27B 0.8232 (Q8_0, Cyber-Tiel template arm A, --reasoning off, greedy)
+GGUF=$G/Cyber-Tiel-Coder-35B-A3B-Q8_0.gguf TOK=/mnt/sdc/ml/models/Cyber-Tiel-Coder-27B-A3B LLAMA=$LLAMA REPO=$REPO PY=$PYO OUTD=$D/eval_he_35b ARMS=A_identity NAME=cybertiel35b \
+  taskset -c 0-15 bash $RD/eval/template_ab.sh > $D/eval_he_35b.log 2>&1 && echo "[$(ts)] CE_OK cybertiel-35b humanevalplus $(python3 -c "import json,glob;f=glob.glob('$D/eval_he_35b/A_identity/**/summary.json',recursive=True);print(json.load(open(f[0])).get('score') if f else 'no-summary')")" || echo "[$(ts)] CE_FAIL cybertiel-35b humanevalplus"
 for m in "cybertiel-35b|$G/Cyber-Tiel-Coder-35B-A3B-Q8_0.gguf|/mnt/sdc/ml/models/Cyber-Tiel-Coder-27B-A3B" \
          "cybertiel-27b-coder|$G/Cyber-Tiel-Coder-27B-A3B-Q8_0.gguf|/mnt/sdc/ml/models/Cyber-Tiel-Coder-27B-A3B" \
          "cybertiel-27b-neuromancer|$G/Cyber-Tiel-Coder-27B-Neuromancer-Q8_0.gguf|/mnt/sdc/ml/models/Cyber-Tiel-Coder-27B-Neuromancer"; do
@@ -26,6 +29,14 @@ for m in "cybertiel-35b|$G/Cyber-Tiel-Coder-35B-A3B-Q8_0.gguf|/mnt/sdc/ml/models
     ( cd $REPO/eval && $PYO omk_eval.py --model "$gguf" --tokenizer "$tok" --served-name $name --template $tpl --backend llama --no-server --port $PORT --results-dir $O ) > $O/$tpl.log 2>&1 \
       && echo "[$(ts)] CE_OK $name $tpl $(python3 -c "import json,glob;f=glob.glob('$O/$tpl*/**/summary.json',recursive=True) or glob.glob('$O/**/$tpl*/summary.json',recursive=True);print(json.load(open(f[0])).get('score') if f else 'no-summary')" 2>/dev/null)" \
       || echo "[$(ts)] CE_FAIL $name $tpl"
+    python3 - "$O" "$tpl" <<'PY' | sed "s/^/[$(ts)] CE_AUDIT $name $tpl /"
+import glob, json, re, sys
+f = sorted(glob.glob(f"{sys.argv[1]}/**/samples_*{sys.argv[2].split('_')[0]}*.jsonl", recursive=True))
+rows = [json.loads(l) for x in f[-1:] for l in open(x)]
+resp = [(r.get("resps") or [[""]])[0][0] if isinstance((r.get("resps") or [[""]])[0], list) else (r.get("resps") or [""])[0] for r in rows]
+nonc = sum(1 for t in resp if not re.match(r"\s*The best answer is [ABCD]\b", t or ""))
+print(f"n={len(resp)} non_compliant={nonc} near_cap={sum(1 for t in resp if len(t or '') > 12000)} empty={sum(1 for t in resp if not (t or '').strip())}")
+PY
   done
   bash $REPO/eval/cweval/run_cweval.sh --no-server --name $name --port $PORT --out $D/eval_cweval/$name --gguf "$gguf" > $O/cweval.log 2>&1 \
     && echo "[$(ts)] CE_OK $name cweval $(python3 -c "import json;d=json.load(open('$D/eval_cweval/$name/summary.json'));print('func',d.get('func@1'),'func_sec',d.get('func_sec@1'))" 2>/dev/null)" \

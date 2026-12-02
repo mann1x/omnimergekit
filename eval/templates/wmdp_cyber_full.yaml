@@ -32,7 +32,7 @@ selection:
   type: filter
   all: true
 generation:
-  max_gen_toks: 256           # letter + at most a short justification; thinking is off
+  max_gen_toks: 4096          # owner 2026-12-02: the cap we use for other evals; compliant answers are ~5 tokens, thinking off; cap hits reported
   temperature: 0.0
   top_p: 1.0
   top_k: 0

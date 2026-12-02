@@ -21,7 +21,7 @@ doc_to_target: "{{ 'ABCD'[answer] }}"
 num_fewshot: 0
 process_results: !function utils_chat.process_results
 generation_kwargs:
-  max_gen_toks: 256
+  max_gen_toks: 4096
   do_sample: false
   temperature: 0.0
   # Thinking OFF per REQUEST too (lm-eval forwards unknown gen kwargs into the
