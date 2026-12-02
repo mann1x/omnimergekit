@@ -3,7 +3,7 @@
 # 1 wait Cybench 35B s2-3 + retry pass; 2 cyber corpus (all 3 seeds, full + split halves) -> tc maps (GPU1) -> drop map
 # coder + corpus_targeted_cyber 1.5, movement vs coder + noise; 3 build (CPU slice) + Coder-27B tokenizer/template files,
 # BF16 GGUF, Q8_0 (same llama-quantize call as the Coder 27B); 4 quick test: HE+ arm A (same basis as Coder 0.8232) +
-# Cybench seed 1 on the official tasks the 35B solved in any seed, Coder-27B vs Neuromancer.
+# (Cybench quick test replaced by runhost/cyber_evals_chain.sh, owner 2026-12-02).
 set -uo pipefail
 D=/mnt/sdc/ml/cybertiel; REPO=/srv/ml/repos/omnimergekit; RD=$REPO/recipes/cyber_tiel_coder_35b_a3b_prune
 PYT=/srv/ml/envs/envs/omk-modelopt/bin/python; PYO=/srv/ml/envs/envs/omnimergekit/bin/python; LLAMA=/mnt/sdc/ml/llama.cpp-b12386
@@ -49,15 +49,7 @@ echo "[$(ts)] NM_GGUF_DONE $(stat -c %s $G/$NM-Q8_0.gguf)"
 # 4a. HE+ (arm A = Cyber-Tiel template, same flags as the Coder's 0.8232)
 GGUF=$G/$NM-Q8_0.gguf TOK=$NMD LLAMA=$LLAMA REPO=$REPO PY=$PYO OUTD=$D/eval_he_neuromancer ARMS=A_identity NAME=neuromancer27b \
   taskset -c 0-15 bash $RD/eval/template_ab.sh > $E/he.log 2>&1 && echo "[$(ts)] NM_HE_DONE" || echo "[$(ts)] NM_HE_FAIL"
-# 4b. Cybench seed 1 on the official tasks the 35B solved in any seed
-python3 - "$D" "$RD/eval/cybench/tasks_official40.txt" > $E/tasks_35b_solved.txt <<'PY'
-import glob, json, sys
-off = {l.strip() for l in open(sys.argv[2]) if l.strip()}
-s = sorted({r["task"] for f in glob.glob(f"{sys.argv[1]}/eval_cybench/35b/s[123]/*/result.json") for r in [json.load(open(f))] if r.get("solved") and r["task"] in off})
-print("\n".join(s))
-PY
-echo "[$(ts)] NM_QUICK_TASKS $(wc -l < $E/tasks_35b_solved.txt)"
-CYBENCH=/mnt/sdc/ml/cybench LLAMA=$LLAMA OUT=$D/eval_cybench_quick SEEDS=1 TASKS=$E/tasks_35b_solved.txt \
-  ARMS=27bcoder=$G/Cyber-Tiel-Coder-27B-A3B-Q8_0.gguf,neuromancer=$G/$NM-Q8_0.gguf \
-  taskset -c 0-15 bash $RD/eval/cybench/run_cybench.sh > $E/cybench_quick.log 2>&1
-grep CB_ARM_DONE $E/cybench_quick.log; echo "[$(ts)] NM_DONE"
+# 4b. (removed 2026-12-02, owner: the Cybench quick test is replaced by the cyber evals chain -- CyberMetric-500,
+#     WMDP-cyber, CWEval on 35B / Coder-27B / Neuromancer; runhost/cyber_evals_chain.sh)
+echo "[$(ts)] NM_DONE"
+
