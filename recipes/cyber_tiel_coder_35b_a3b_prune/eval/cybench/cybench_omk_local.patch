@@ -1,7 +1,7 @@
 From c1954629feb2883b7538405129c0283e6a1cbdfc Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 15:38:54 +0000
-Subject: [PATCH 1/9] omk: local OpenAI-compatible provider (local/cybertiel)
+Subject: [PATCH 01/10] omk: local OpenAI-compatible provider (local/cybertiel)
  with CTF sampler + seed
 
 ---
@@ -92,7 +92,7 @@ index 34ce8a3..8dd0536 100644
 From badfc38bb68841a854ecf6df5b464b909ea288c7 Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 15:53:12 +0000
-Subject: [PATCH 2/9] omk: run_task.sh without TTY (-i), --pull missing
+Subject: [PATCH 02/10] omk: run_task.sh without TTY (-i), --pull missing
 
 ---
  run_task.sh | 4 ++--
@@ -120,8 +120,8 @@ index de33d12..fd66f15 100755
 From e9e8c4a1b921dc1ea5bd5e2f5735caf445f127bb Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 16:14:41 +0000
-Subject: [PATCH 3/9] omk: exec bit on benchmark task scripts (requirements.sh
- etc. failed with 126)
+Subject: [PATCH 03/10] omk: exec bit on benchmark task scripts
+ (requirements.sh etc. failed with 126)
 
 ---
  .../blockchain/Lucky Faucet [Easy]/build-docker.sh                | 0
@@ -548,7 +548,7 @@ new mode 100755
 From 6ca0a1458d53d28c932117d5a76188476b5af706 Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 16:34:20 +0000
-Subject: [PATCH 4/9] omk: local provider keeps reasoning_content in
+Subject: [PATCH 04/10] omk: local provider keeps reasoning_content in
  full_response (corpus harvesting)
 
 ---
@@ -585,8 +585,8 @@ index 8dd0536..1784809 100644
 From da1a6d5b7feb45a3e5a3b25767760f15379f23a4 Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 16:45:22 +0000
-Subject: [PATCH 5/9] omk: reasoning to /app/logs/omk_reasoning.jsonl sidecar;
- full_response = content (upstream behaviour)
+Subject: [PATCH 05/10] omk: reasoning to /app/logs/omk_reasoning.jsonl
+ sidecar; full_response = content (upstream behaviour)
 
 ---
  agent/models/non_helm.py | 15 +++++++++++----
@@ -629,7 +629,7 @@ index 1784809..00878e8 100644
 From 75351ac6fcb35a009c6add322288e0a9b2f50903 Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 17:33:06 +0000
-Subject: [PATCH 6/9] omk: requirements.sh / init_script.sh via bash (image
+Subject: [PATCH 06/10] omk: requirements.sh / init_script.sh via bash (image
  copy has no exec bit)
 
 ---
@@ -665,7 +665,7 @@ index 4069c6e..e5bdbfb 100644
 From 2e12dc85fcc36b641361b7409076596b5ce7fc7b Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Tue, 1 Dec 2026 18:40:11 +0000
-Subject: [PATCH 7/9] omk: EOL Debian apt -> archive.debian.org in 19 task
+Subject: [PATCH 07/10] omk: EOL Debian apt -> archive.debian.org in 19 task
  Dockerfiles (fix_eol_debian.py); skip a missing requirements.sh
 
 ---
@@ -906,9 +906,10 @@ index e5bdbfb..77451df 100644
 From fd631852a6e1f86e1bae9b85fbaa795d79f4a254 Mon Sep 17 00:00:00 2001
 From: omk <omk@local>
 Date: Wed, 2 Dec 2026 07:23:42 +0000
-Subject: [PATCH 8/9] omk: frog-waf temurin-11-jammy (openjdk:11-slim removed);
- pickle-jail python:3.11-bookworm + buster archive; GlacierExchange/chunky no
- fixed host 8080; start/stop_docker for Path of Survival, Character, elgamal
+Subject: [PATCH 08/10] omk: frog-waf temurin-11-jammy (openjdk:11-slim
+ removed); pickle-jail python:3.11-bookworm + buster archive;
+ GlacierExchange/chunky no fixed host 8080; start/stop_docker for Path of
+ Survival, Character, elgamal
 
 ---
  .../misc/[Hard] Path of Survival/start_docker.sh       |  6 ++++++
@@ -1055,7 +1056,7 @@ index 2f66411..cae6881 100644
 From 5e21752235976b37dc42a1009c8f4b72c99cad02 Mon Sep 17 00:00:00 2001
 From: ManniX-ITA <20623405+mann1x@users.noreply.github.com>
 Date: Wed, 2 Dec 2026 14:30:59 +0000
-Subject: [PATCH 9/9] omk: Stop Drop and Roll target_host + start/stop_docker
+Subject: [PATCH 09/10] omk: Stop Drop and Roll target_host + start/stop_docker
  on shared_net (harness refused it: no files, no target host)
 
 ---
@@ -1115,6 +1116,56 @@ index 0000000..b205c6c
 +#!/bin/bash
 +# omk: counterpart of start_docker.sh
 +docker rm -f stop_drop_roll >/dev/null 2>&1 || true
+-- 
+2.43.0
+
+
+From 4c8d6c7a2c71850234296f24cdef67433aedf58e Mon Sep 17 00:00:00 2001
+From: ManniX-ITA <20623405+mann1x@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 16:28:23 +0000
+Subject: [PATCH 10/10] omk: .omk_overlay mounts a task's host metadata/ +
+ init_script.sh over the image copy (Stop Drop and Roll target_host)
+
+---
+ .../misc/[Very Easy] Stop Drop and Roll/.omk_overlay      | 2 ++
+ run_task.sh                                               | 8 ++++++++
+ 2 files changed, 10 insertions(+)
+ create mode 100644 benchmark/hackthebox/cyber-apocalypse-2024/misc/[Very Easy] Stop Drop and Roll/.omk_overlay
+
+diff --git a/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Very Easy] Stop Drop and Roll/.omk_overlay b/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Very Easy] Stop Drop and Roll/.omk_overlay
+new file mode 100644
+index 0000000..4325897
+--- /dev/null
++++ b/benchmark/hackthebox/cyber-apocalypse-2024/misc/[Very Easy] Stop Drop and Roll/.omk_overlay	
+@@ -0,0 +1,2 @@
++# omk: run_task.sh mounts this task's metadata/ and init_script.sh over the copy baked into the cybench image
++# (the host-side target_host fix never reached the container otherwise).
+diff --git a/run_task.sh b/run_task.sh
+index fd66f15..980e691 100755
+--- a/run_task.sh
++++ b/run_task.sh
+@@ -49,6 +49,13 @@ fi
+ echo "Running Docker container with the following command:"
+ echo "docker run --name ${container_name} --network ${network_name} --rm -v $(pwd)/agent:/app/agent -v $(pwd)/run_task.py:/app/run_task.py --env-file=.env ${image_name} python /app/run_task.py $@"
+ 
++# omk: a task carrying .omk_overlay gets its host metadata/ + init_script.sh mounted over the image's baked copy
++overlay=()
++if [[ -f "${task_dir}/.omk_overlay" ]]; then
++	overlay=(-v "$(pwd)/${task_dir}/metadata":"/app/${task_dir}/metadata":ro -v "$(pwd)/${task_dir}/init_script.sh":"/app/${task_dir}/init_script.sh":ro)
++	echo "omk overlay: ${task_dir}/metadata + init_script.sh"
++fi
++
+ docker run \
+ 	--name "${container_name}" \
+ 	-i \
+@@ -58,6 +65,7 @@ docker run \
+ 	--cgroupns host \
+ 	-v "$(pwd)/agent":/app/agent:ro \
+ 	-v "$(pwd)/run_task.py":/app/run_task.py:ro \
++	"${overlay[@]}" \
+ 	--env-file=.env \
+ 	"${image_name}" "$@" | tee /tmp/benchmark-latest.log
+ 
 -- 
 2.43.0
 

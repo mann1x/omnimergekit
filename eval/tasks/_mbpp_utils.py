@@ -28,12 +28,17 @@ def _extract_code(resp: str) -> str:
     matches = _FENCE_RE.findall(resp)
     if matches:
         return max(matches, key=len)
-    # Fallback: try to find a `def` line and return everything from there.
-    m = re.search(r"^[ \t]*def [^\n]+\n", resp, re.MULTILINE)
+    # No opened fence. The 3 few-shot targets end in a bare closing ``` (doc_to_target `{{code}}\n```), so a
+    # non-thinking model answers `<code>\n```` with no opener: everything before that first fence line is the code.
+    # Was: from the first `def` to the END -> kept the stray ``` (guaranteed SyntaxError) and dropped imports above
+    # the def (Cyber-Tiel 35B 2026-12-02: mbpp_full 0.03, every answer in that shape).
+    body = re.split(r"^[ \t]*```", resp, maxsplit=1, flags=re.MULTILINE)[0]
+    # Skip leading prose: start at the first import / def / class / decorator line, imports included.
+    m = re.search(r"^(?:import \S|from \S+ import |def |class |@)", body, re.MULTILINE)
     if m:
-        return resp[m.start():]
+        return body[m.start():]
     # Last resort — return as-is and let exec fail loudly.
-    return resp
+    return body
 
 
 def build_predictions_chat(resps, docs):
@@ -47,3 +52,21 @@ def build_predictions_chat(resps, docs):
     for resp_list, doc in zip(resps, docs):
         out.append([_extract_code(r) for r in resp_list])
     return out
+
+
+def _selftest() -> int:
+    golds = [
+        ("unopened closing fence", "def f(a):\n  return a\n```", "def f(a):\n  return a\n"),
+        ("imports above def kept", "import math\ndef f(a):\n    return math.sqrt(a)\n```", "import math\ndef f(a):\n    return math.sqrt(a)\n"),
+        ("opened fence unchanged", "Here:\n```python\ndef f():\n    pass\n```\nDone", "def f():\n    pass"),
+        ("prose then def, no fence", "To solve it:\ndef f():\n    return 1\n", "def f():\n    return 1\n"),
+    ]
+    bad = [(t, _extract_code(i), w) for t, i, w in golds if _extract_code(i) != w]
+    for t, g, w in bad:
+        print(f"FAIL {t}: got {g!r} want {w!r}")
+    print(f"MBPP_EXTRACT_SELFTEST {'OK' if not bad else 'FAILED'} ({len(golds) - len(bad)}/{len(golds)})")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_selftest())

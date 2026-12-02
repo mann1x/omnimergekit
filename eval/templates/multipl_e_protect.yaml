@@ -8,7 +8,7 @@
 name: multipl_e_protect
 backend: multipl_e
 task: multipl_e
-n: 0                        # full split
+n: 1000                     # > every split (max 397): the whole split; the template validator rejects 0
 selection:
   type: langs
   langs: [cpp, go, js]

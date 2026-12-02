@@ -7,7 +7,8 @@
 #    gate: every cell must score >= 4/10 on the 35B, else MPE_SMOKE_FAIL and stop;
 # 3) multipl_e_protect (HumanEval + MBPP x cpp/go/js, full) + mbpp_full (500, Python; cap 4096 like the MCQ evals,
 #    slots are 8k) on 35B, Coder-27B, Neuromancer-27B. MultiPL-E has no Python split.
-# Markers: MPE_*.
+# v2 (16:40Z): MPE n 0 -> 1000 (validator rejects 0); mbpp_full into mbpp_v2/ after the _mbpp_utils no-fence extractor fix (v1 0.03 void);
+#   Stop Drop via cybench .omk_overlay (4c8d6c7). Markers: MPE_*.
 set -uo pipefail
 D=/mnt/sdc/ml/cybertiel; REPO=/srv/ml/repos/omnimergekit; RD=$REPO/recipes/cyber_tiel_coder_35b_a3b_prune
 PYO=/srv/ml/envs/envs/omnimergekit/bin/python; LLAMA=/mnt/sdc/ml/llama.cpp-b12386; G=$D/gguf; PORT=8297; ts(){ date -u +%FT%TZ; }
@@ -58,8 +59,8 @@ for m in "cybertiel-35b|$G35|$TOK" \
   O=$D/eval_mpe/$name; mkdir -p $O
   serve $name "$gguf" $O || { echo "[$(ts)] MPE_SERVER_FAIL $name"; continue; }
   mpe $name "$gguf" "$tok" multipl_e_protect $O && echo "[$(ts)] MPE_OK $name $(result $O)" || echo "[$(ts)] MPE_FAIL $name $(result $O)"
-  ( cd $REPO/eval && taskset -c 0-15 $PYO omk_eval.py --model "$gguf" --tokenizer "$tok" --served-name $name --template mbpp_full --backend llama --no-server --port $PORT --results-dir $O --metadata generation.max_gen_toks=4096 ) > $O/mbpp_full.log 2>&1 \
-    && echo "[$(ts)] MPE_OK $name mbpp_full $(python3 -c "import json,glob;f=glob.glob('$O/**/mbpp*/**/summary.json',recursive=True) or glob.glob('$O/**/summary.json',recursive=True);print(json.load(open(sorted(f)[-1])).get('score') if f else 'no-summary')" 2>/dev/null)" \
+  ( cd $REPO/eval && taskset -c 0-15 $PYO omk_eval.py --model "$gguf" --tokenizer "$tok" --served-name $name --template mbpp_full --backend llama --no-server --port $PORT --results-dir $O/mbpp_v2 --metadata generation.max_gen_toks=4096 ) > $O/mbpp_full.log 2>&1 \
+    && echo "[$(ts)] MPE_OK $name mbpp_full $(python3 -c "import json,glob;f=glob.glob('$O/mbpp_v2/**/summary.json',recursive=True);print(json.load(open(sorted(f)[-1])).get('score') if f else 'no-summary')" 2>/dev/null)" \
     || echo "[$(ts)] MPE_FAIL $name mbpp_full"
   kill $spid; wait $spid 2>/dev/null
 done
