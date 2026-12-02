@@ -452,6 +452,9 @@ def main():
                          "vendor sampler via omk_eval --metadata generation.*")
     ap.add_argument("--top-p", type=float, default=1.0)
     ap.add_argument("--top-k", type=int, default=0)
+    ap.add_argument("--suite", choices=("humaneval", "mbpp"), default="humaneval",
+                    help="MultiPL-E source split: <suite>-<lang> (default humaneval; mbpp = the "
+                         "translated MBPP split, ~400 problems/lang, used for larger delta corpora)")
     ap.add_argument("--limit", type=int, default=0,
                     help="First N problems (0 = full split)")
     ap.add_argument("--problems", default="",
@@ -477,7 +480,7 @@ def main():
     if args.cache_db and SqliteResponseCache is not None:
         scache = SqliteResponseCache(args.cache_db)
 
-    cfg = f"humaneval-{args.lang}"
+    cfg = f"{args.suite}-{args.lang}"
     print(f"[gen] loading dataset nuprl/MultiPL-E config={cfg} cache={args.hf_cache}",
           flush=True)
     ds = load_dataset("nuprl/MultiPL-E", cfg, split="test")

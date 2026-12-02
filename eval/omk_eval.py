@@ -1383,13 +1383,20 @@ def dispatch_multipl(template: dict, model_tag: str, base_url: str,
     res_root = out_dir / "results"
     per_lang: dict[str, dict] = {}
     rc_overall = 0
+    # selection.suites (opt-in, default [humaneval]): also run MultiPL-E's translated MBPP split. A humaneval cell
+    # keeps its bare `lang` key and dirs, so every existing template is byte-identical; other suites key as
+    # `<suite>-<lang>`. Problem names differ per suite (HumanEval_* vs mbpp_*), so one sqlite cache serves both.
+    suites = sel.get("suites") or ["humaneval"]
+    cells = [(su, lang) for su in suites for lang in langs]
     samples_fp = (out_dir / "mpe_result.samples.jsonl").open("w")
     try:
-        for lang in langs:
-            gen_dir = gen_root / f"humaneval-{lang}"
-            res_dir = res_root / f"humaneval-{lang}"
+        for suite, lang in cells:
+            key = lang if suite == "humaneval" else f"{suite}-{lang}"
+            gen_dir = gen_root / f"{suite}-{lang}"
+            res_dir = res_root / f"{suite}-{lang}"
             gen_cmd = [
                 py, str(MPE_DIR / "multipl_e_generate.py"),
+                "--suite", suite,
                 "--lang", lang,
                 "--mode", mode,
                 "--base-url", completions_url,
@@ -1410,23 +1417,23 @@ def dispatch_multipl(template: dict, model_tag: str, base_url: str,
             ]
             if problems_map:
                 gen_cmd += ["--problems", ",".join(problems_map[lang])]
-            log(f"mpe gen [{lang}]: {' '.join(shlex.quote(c) for c in gen_cmd)}")
+            log(f"mpe gen [{key}]: {' '.join(shlex.quote(c) for c in gen_cmd)}")
             grc = subprocess.call(gen_cmd)
             if grc != 0:
-                log(f"mpe gen [{lang}] rc={grc} (continuing to evaluate what landed)")
+                log(f"mpe gen [{key}] rc={grc} (continuing to evaluate what landed)")
                 rc_overall = rc_overall or grc
 
             eval_cmd = ["bash", str(MPE_DIR / "multipl_e_evaluate.sh"),
                         str(gen_dir), str(res_dir)]
-            log(f"mpe eval [{lang}]: {' '.join(shlex.quote(c) for c in eval_cmd)}")
+            log(f"mpe eval [{key}]: {' '.join(shlex.quote(c) for c in eval_cmd)}")
             erc = subprocess.call(eval_cmd)
             sumf = res_dir / "_summary.json"
             if sumf.exists():
                 s = json.loads(sumf.read_text())
-                per_lang[lang] = {"n_pass": s.get("n_pass"), "n_total": s.get("n_total"),
+                per_lang[key] = {"n_pass": s.get("n_pass"), "n_total": s.get("n_total"),
                                   "pass_at_1": s.get("pass_at_1")}
             else:
-                per_lang[lang] = {"n_pass": 0, "n_total": 0, "pass_at_1": None}
+                per_lang[key] = {"n_pass": 0, "n_total": 0, "pass_at_1": None}
                 rc_overall = rc_overall or (erc or 1)
 
             # Append completions to the samples file for token-stats/sanity.
@@ -1436,7 +1443,7 @@ def dispatch_multipl(template: dict, model_tag: str, base_url: str,
                 except Exception:
                     continue
                 comp = (d.get("completions") or [""])[0] or ""
-                tid = f"{lang}::{d.get('name')}"
+                tid = f"{key}::{d.get('name')}"
                 samples_fp.write(json.dumps({
                     "doc_id": tid,   # uniform with lm-eval samples; token_stats dedups on this
                     "task_id": tid,

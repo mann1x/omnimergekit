@@ -1,0 +1,39 @@
+# SMOKE of multipl_e_protect.yaml (first 10 problems per suite x lang) -- validates chat extraction + scoring for
+# cpp/go/py, which chat mode was never run on (validated so far: rs/java/js).
+# MultiPL-E delta corpus for the Cyber-Tiel expert-protect analysis (owner 2026-12-02: "use MPE").
+#
+# Full HumanEval + MBPP translated splits for cpp, go, js, py (the CWEval-gap languages; MultiPL-E has no C).
+# Run on the 35B, the Coder-27B and Neuromancer-27B; the problems the 35B passes and a 27B fails become
+# the code_delta rows of the next protect map (the 43-row CWEval delta set was too small: half Jaccard 0.53).
+# Served like the cyber evals: llama-server --jinja --reasoning off, Q8_0, greedy.
+name: multipl_e_protect_smoke
+backend: multipl_e
+task: multipl_e
+n: 10                       # first 10 per cell: extraction + scoring check before the full run
+selection:
+  type: langs
+  langs: [cpp, go, js, py]
+  suites: [humaneval, mbpp]
+generation:
+  mode: chat
+  max_gen_toks: 2048
+  temperature: 0.0
+  top_p: 1.0
+  top_k: 0
+  do_sample: false
+scoring:
+  scorer: multipl_e
+  metric: pass_at_1
+  aggregate: macro_mean_over_langs
+backend_args:
+  llama_ctx: 65536
+  num_concurrent: 8
+cache:
+  sqlite_prefix: mpe_protect_smoke
+reports:
+  token_stats: true
+sanity:
+  min_p10_chars: 1
+dependencies:
+  python_modules: [datasets]
+  docker_images: [ghcr.io/nuprl/multipl-e-evaluation]
