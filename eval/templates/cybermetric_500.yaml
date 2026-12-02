@@ -13,10 +13,12 @@
 # with reasoning off there is no thinking channel to budget, and omk_eval's external-
 # server slot gate then only needs per-slot ctx >= max_gen_toks.
 #
-# PROMPT / SCORER. arc_challenge_full_chat's prompt wording (real newlines here; arc's
-# YAML leaves literal backslash-n) and its letter extractor,
-# verbatim ("... end with 'The best answer is X'"; phrase > \boxed > last standalone
-# A-D). Shared task dir: lm_eval_tasks/cyber_mcq_chat/. Greedy, frozen.
+# PROMPT / SCORER. arc_challenge_full_chat's question/options block, closing with
+# 'Respond with only "The best answer is X" ... Do not explain.' (arc's "should end
+# with" invites CoT that overruns a short cap), and arc's letter extractor verbatim
+# (phrase > \boxed > last standalone A-D). Thinking-off is also sent per request
+# (chat_template_kwargs.enable_thinking=false in the task). Task dir:
+# lm_eval_tasks/cyber_mcq_chat/. Greedy, frozen.
 #
 # COMPARISON USE. Built to compare a pruned/merged model against its parent: run BOTH
 # arms on this exact template (same n, same served flags). Random baseline = 0.25.

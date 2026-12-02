@@ -2,15 +2,18 @@
 # Data: tihanyin/CyberMetric CyberMetric-500-v1.json @ 32759c2fa90274706219e1cf946cadff93da52e3,
 # converted (order kept) to the committed cybermetric_500.jsonl by build_cybermetric_500.py;
 # the jsonl sha256 is checked at load (utils_chat.load_cybermetric_500).
-# Prompt wording + letter extractor are arc_challenge_full_chat's (real newlines here). No "Question:"
+# Prompt (answer-line-only variant) + letter extractor from arc_challenge_full_chat. No "Question:"
 # stop (num_fewshot 0; Qwen verbalizes it -- see arc_challenge_full_chat_qwen.yaml).
 task: cybermetric_500_chat
 custom_dataset: !function utils_chat.load_cybermetric_500
 output_type: generate_until
 test_split: test
-# doc_to_text is DOUBLE-quoted so \n are real newlines. (arc_challenge_full_chat
-# single-quotes the same text, which leaves literal backslash-n in its prompt.)
-doc_to_text: "Given the following question and four candidate answers (A, B, C and D), choose the best answer.\nQuestion: {{question.strip()}}\nA. {{choices[0]}}\nB. {{choices[1]}}\nC. {{choices[2]}}\nD. {{choices[3]}}\nYour response should end with \"The best answer is [the_answer_letter]\" where the [the_answer_letter] is one of A, B, C or D."
+# doc_to_text: arc_challenge_full_chat's question/options block, but the closing
+# instruction asks for the answer line ONLY. arc's "Your response should end with
+# ..." invites CoT: smoke 2026-12-02 on Qwen3.8-27B (thinking off) wrote 256+
+# tokens of analysis on 5/5 items and never reached a letter. DOUBLE-quoted so
+# \n are real newlines (arc single-quotes, leaving literal backslash-n).
+doc_to_text: "Given the following question and four candidate answers (A, B, C and D), choose the best answer.\nQuestion: {{question.strip()}}\nA. {{choices[0]}}\nB. {{choices[1]}}\nC. {{choices[2]}}\nD. {{choices[3]}}\nRespond with only \"The best answer is [the_answer_letter]\" where the [the_answer_letter] is one of A, B, C or D. Do not explain."
 doc_to_target: "{{ 'ABCD'[answer] }}"
 num_fewshot: 0
 process_results: !function utils_chat.process_results

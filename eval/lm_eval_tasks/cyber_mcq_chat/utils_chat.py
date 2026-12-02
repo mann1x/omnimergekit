@@ -9,8 +9,10 @@ Benches (both 4-option A-D, one shared schema {question, choices[4], answer:int}
 
 WHY GENERATIVE. lm-eval's stock `wmdp_cyber` is multiple_choice / loglikelihood;
 llama-server returns no prompt logprobs over chat-completions, so it cannot run
-there. These tasks ask for the letter in arc_challenge_full_chat's exact wording
-("... end with 'The best answer is X'") and score exact letter match.
+there. These tasks reuse arc_challenge_full_chat's question/options block, close
+with 'Respond with only "The best answer is X" ... Do not explain.' and score exact
+letter match. (arc's "should end with" invited 256+ tokens of CoT on Qwen3.8-27B
+with thinking off -- smoke 2026-12-02, 5/5 truncated before any letter.)
 
 EXTRACTOR. `_extract` is a VERBATIM copy of
 lm_eval_tasks/arc_challenge_chat/utils_chat.py::_extract (validated 2026-05-12
