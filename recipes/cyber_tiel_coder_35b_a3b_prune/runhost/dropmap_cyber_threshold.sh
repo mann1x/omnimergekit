@@ -3,12 +3,13 @@
 # CPU only, after dropmap_reweight.sh. Merge cybench_pass@A (ANSWER-ONLY, protect v2 answer map) into the re-weight merged map,
 # grid code-answer weight x cybench weight, score on HELD-OUT halves: ans_code_*@B (code), code_delta_* (protect answer map),
 # cybench_pass@B, and the generic calibration categories.
+# Env (optional): CT_DIR out dir, WA_LIST / WC_LIST weight grids (defaults = the first 4x6 grid, 2026-12-02 18:52Z).
 set -uo pipefail
-D=/mnt/sdc/ml/cybertiel; R=$D/reweight; T=$R/cyber_threshold; REPO=/srv/ml/repos/omnimergekit; RD=$REPO/recipes/cyber_tiel_coder_35b_a3b_prune
+D=/mnt/sdc/ml/cybertiel; R=$D/reweight; T=${CT_DIR:-$R/cyber_threshold}; REPO=/srv/ml/repos/omnimergekit; RD=$REPO/recipes/cyber_tiel_coder_35b_a3b_prune
 PYO=/srv/ml/envs/envs/omnimergekit/bin/python; MDM=$REPO/recipes/qwen3_6_35b_a3b_prune/make_drop_map.py
 PMAP=$D/protect/v2/answer_only/competence_protect_35b_halves_v2_answer.json; AMAP=$R/competence_code_answers_halves.json
-MERGED=$R/competence_cybertiel_tc_plus_ansA.json; M2=$T/competence_tc_plus_ansA_cybA.json
-mkdir -p $T; ts(){ date -u +%FT%TZ; }
+MERGED=$R/competence_cybertiel_tc_plus_ansA.json; M2=$R/cyber_threshold/competence_tc_plus_ansA_cybA.json
+mkdir -p $T $R/cyber_threshold; ts(){ date -u +%FT%TZ; }
 grep -q RW_DONE $R/reweight.log || { echo "[$(ts)] CT_GATE_FAIL no RW_DONE"; exit 1; }
 # the protect map's categories carry no corpus_ prefix? merge keeps names as-is; keep only cybench_pass@A
 [ -s $M2 ] || $PYO - "$MERGED" "$PMAP" "$M2" <<'PY' || { echo "[$(ts)] CT_MERGE_FAIL"; exit 1; }
@@ -25,7 +26,7 @@ COMMON="--drop-count 72 --score tc --agg wmax --cat-weight corpus_targeted_lcb=1
 FLOOR="--floor-cats corpus_gsm8k,corpus_ifeval,corpus_arc_challenge,corpus_math500,corpus_mbpp,corpus_humaneval,corpus_aime2024,corpus_gpqa_diamond"
 ANS="corpus_ans_code_c@A corpus_ans_code_cpp@A corpus_ans_code_go@A corpus_ans_code_js@A corpus_ans_code_py@A"
 DROPS="--drop shipped=$D/results/drop_map_184e_cybertiel_coder_tc.json"
-for WA in 0 1.5 2.0 3.0; do for WC in 0 1.0 1.25 1.5 2.0 3.0; do
+for WA in ${WA_LIST:-0 1.5 2.0 3.0}; do for WC in ${WC_LIST:-0 1.0 1.25 1.5 2.0 3.0}; do
   n=a${WA}_c${WC}; cw=""
   if [ "$WA" != 0 ]; then for c in $ANS; do cw="$cw --cat-weight $c=$WA"; done; else for c in $ANS; do cw="$cw --cat-weight $c=0"; done; fi
   cw="$cw --cat-weight corpus_cybench_ans@A=$WC"
