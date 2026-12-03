@@ -13,7 +13,7 @@ D=/mnt/sdc/ml/cybertiel; O=$D/onpolicy; mkdir -p $O; L=$O/p1p3.log
 RD=/srv/ml/repos/omnimergekit/recipes/cyber_tiel_coder_35b_a3b_prune
 M=/mnt/sdc/ml/models/Cyber-Tiel-Coder-27B-A3B; NAME=ctcoder-bf16; PORT=8311; URL=http://127.0.0.1:$PORT
 P=/mnt/sdc/omk-model-optimizer/runs/v6_onpolicy; OMK=/mnt/sdc/omk-model-optimizer/code/omk-v6attn
-VLLM_PY=${VLLM_PY:-/srv/ml/envs/envs/vllm/bin/python}
+VLLM_PY=${VLLM_PY:-/srv/ml/envs/envs/omk-grpo/bin/python}   # vLLM 0.27.1 = the v6 :8301 server's; 0.20.2 400s on object tool-call arguments
 ts(){ date -u +%FT%TZ; }
 echo $$ > $O/p1p3.pid
 grep -q "^$O/p1p3.pid|" $D/ops_chains.txt || echo "$O/p1p3.pid|bash $RD/runhost/onpolicy_p1p3.sh|$L" >> $D/ops_chains.txt
