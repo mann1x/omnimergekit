@@ -12,7 +12,9 @@ export CUDA_VISIBLE_DEVICES=1
 D=/mnt/sdc/ml/cybertiel; O=$D/onpolicy; mkdir -p $O; L=$O/p1p3.log
 RD=/srv/ml/repos/omnimergekit/recipes/cyber_tiel_coder_35b_a3b_prune
 M=/mnt/sdc/ml/models/Cyber-Tiel-Coder-27B-A3B; NAME=ctcoder-bf16; PORT=8311; URL=http://127.0.0.1:$PORT
-P=/mnt/sdc/omk-model-optimizer/runs/v6_onpolicy; OMK=/mnt/sdc/omk-model-optimizer/code/omk-v6attn
+P=/mnt/sdc/omk-model-optimizer/runs/v6_onpolicy; OMK=/mnt/sdc/omk-model-optimizer/code/omk-cybertiel  # omk-v6attn + replay --sampler-override (omk 9ed1ef443)
+# Prompt rows carry v6's sampler (temp 1, top_k 20, top_p .95, min_p .05), which wins over the server config: force the card's.
+SAMPLER='{"temperature": 0.6, "top_p": 0.95, "top_k": 20, "min_p": 0.0}'
 VLLM_PY=${VLLM_PY:-/srv/ml/envs/envs/omk-grpo/bin/python}   # vLLM 0.27.1 = the v6 :8301 server's; 0.20.2 400s on object tool-call arguments
 ts(){ date -u +%FT%TZ; }
 echo $$ > $O/p1p3.pid
@@ -30,11 +32,11 @@ curl -sf $URL/v1/models >/dev/null || { echo "[$(ts)] CO_FAIL vLLM not ready aft
 echo "[$(ts)] CO_SERVER_UP $(grep -a -m1 'Default sampling\|sampling params' $O/vllm.log | cut -c1-200)" >> $L
 gen(){  # $1 tag $2 prompts $3 parallel
   ( cd $OMK && taskset -c 0-15 python3 -m omk_qad.replay generate --prompts $2 --url $URL --model $NAME --out $O/cap_$1 \
-      --max-tokens 24576 --parallel $3 ) > $O/gen_$1.log 2>&1
+      --max-tokens 24576 --parallel $3 --sampler-override "$SAMPLER" ) > $O/gen_$1.log 2>&1
   echo "[$(ts)] CO_GEN_EXIT $1 rc=$? $(tail -1 $O/gen_$1.log | cut -c1-200)" >> $L; }
-gen p1_train $P/prompts.train.jsonl 8 & G1=$!
+gen p1_train $P/prompts.v2.train.jsonl 8 & G1=$!   # v2 = string tool-call arguments (what v6 ran)
 gen p3_train $P/prompts.code.train.jsonl 8 & G2=$!
-gen p1_eval $P/prompts.eval.jsonl 2 & G3=$!
+gen p1_eval $P/prompts.v2.eval.jsonl 2 & G3=$!
 gen p3_eval $P/prompts.code.eval.jsonl 2 & G4=$!
 wait $G1 $G2 $G3 $G4
 kill $SV 2>/dev/null; wait $SV 2>/dev/null
