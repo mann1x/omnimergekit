@@ -50,7 +50,7 @@ fi
 engine(){  # $1 Name $2 outdir
   gpu_ok
   ( cd $OMK/scripts && taskset -c 0-15 $PYO quantize_gguf.py --model $M/$1 --output-dir $2 --only Q8_0,Q4_K_M \
-      --no-upload --no-sanity-check --chat-template-sha256 $TPL_SHA --ngl 99 --threads 16 ) > $2/quantize_gguf.log 2>&1 \
+      --no-upload --no-sanity-check --base-model-id ManniX-ITA/$1 --chat-template-sha256 $TPL_SHA --ngl 99 --threads 16 ) > $2/quantize_gguf.log 2>&1 \
     || { echo "[$(ts)] RQ_FAIL engine $1: $(grep -a -iE 'error|fail' $2/quantize_gguf.log | tail -1 | cut -c1-200)" >> $L; exit 1; }
   for q in Q8_0 Q4_K_M; do [ -s $2/$1-$q.gguf ] || { echo "[$(ts)] RQ_FAIL $1-$q.gguf missing" >> $L; exit 1; }; done
   echo "[$(ts)] RQ_QUANTS $1 $(cd $2 && ls -l $1-*.gguf | awk '{printf "%s=%.1fG ", $9, $5/2^30}')" >> $L
