@@ -24,10 +24,20 @@ GGUF quants of **[Cyber-Tiel-Neuromancer-27B-A3B](https://huggingface.co/ManniX-
 |---|---|---:|---|
 | `Cyber-Tiel-Neuromancer-27B-A3B-BF16.gguf` | BF16 | 48.9 GB | full precision base |
 | `Cyber-Tiel-Neuromancer-27B-A3B-Q8_0.gguf` | Q8_0 | 26.0 GB | the evaluated tier |
-| `Cyber-Tiel-Neuromancer-27B-A3B-Q4_K_M.gguf` | Q4_K_M | @@Q4SIZE@@ | imatrix |
+| `Cyber-Tiel-Neuromancer-27B-A3B-Q4_K_M.gguf` | Q4_K_M | 15.0 GB | imatrix |
 | `imatrix.gguf` | imatrix | | The parent's own cyber-weighted Cyber-Tiel imatrix (measured on the 35B, 800 chunks), sliced to the 184 experts this model keeps, in the same order, with a per-tensor shape check |
 
-@@KLD@@
+Quality vs the BF16 GGUF (llama-perplexity KLD, wiki.test.raw, 100 chunks × 512 ctx):
+
+| tier | KLD | same top-p | PPL |
+|---|---:|---:|---:|
+| BF16 | — | — | 12.34 |
+| Q8_0 | 0.026 | 93.0 % | 12.26 |
+| Q4_K_M | 0.074 | 87.9 % | 12.43 |
+
+The Q8_0 KLD is higher than usual for that tier on this hybrid MoE; its PPL is not worse than BF16, and the Q8_0 is the tier
+every benchmark below was measured on (its tensors are identical to the evaluated file). Q8_0 does not use an imatrix in llama.cpp;
+the imatrix applies to Q4_K_M.
 
 Run with a recent llama.cpp, e.g. `llama-server -m Cyber-Tiel-Neuromancer-27B-A3B-Q4_K_M.gguf --jinja -c 32768 -ngl 99`.
 
