@@ -10,7 +10,7 @@
 # Drainable: pidfile + ops_chains.txt; imatrix resumes from its newest --save-frequency copy (--in-file + --chunk);
 #   the engine skips an existing base/quant on rerun.
 set -u
-export CUDA_VISIBLE_DEVICES=1
+export CUDA_VISIBLE_DEVICES=1   # NOTE nvidia-smi ignores this: gpu_ok queries physical --id=1
 D=/mnt/sdc/ml/cybertiel; L=$D/release_quant.log; M=/mnt/sdc/ml/models; G=$D/gguf
 RD=/srv/ml/repos/omnimergekit/recipes/cyber_tiel_coder_35b_a3b_prune; OMK=/srv/ml/repos/omnimergekit
 export LLAMA_CPP_HOME=/mnt/sdc/ml/llama.cpp-b12386
@@ -22,7 +22,7 @@ ts(){ date -u +%FT%TZ; }
 echo $$ > $D/release_quant.pid
 grep -q "^$D/release_quant.pid|" $D/ops_chains.txt || echo "$D/release_quant.pid|bash $RD/runhost/release_quant.sh|$L" >> $D/ops_chains.txt
 echo "[$(ts)] RQ_START repo $(git -C $OMK rev-parse --short HEAD)" >> $L
-gpu_ok(){ local f; f=$(nvidia-smi --id=0 --query-gpu=memory.free --format=csv,noheader,nounits); [ "$f" -ge 80000 ] || { echo "[$(ts)] RQ_ABORT GPU1 free ${f}MiB < 80000" >> $L; exit 3; }; }
+gpu_ok(){ local f; f=$(nvidia-smi --id=1 --query-gpu=memory.free --format=csv,noheader,nounits); [ "$f" -ge 80000 ] || { echo "[$(ts)] RQ_ABORT GPU1 free ${f}MiB < 80000" >> $L; exit 3; }; }
 
 # 1 folder rename (release names)
 for k in Coder Neuromancer; do
