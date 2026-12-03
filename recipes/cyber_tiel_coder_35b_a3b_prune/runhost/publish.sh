@@ -44,7 +44,7 @@ PYV
   echo "[$(ts)] PUB_UPLOADED $r" >> $L
   # full-history gitleaks before going public
   G=$P/.scan_$r; rm -rf $G; A=$P/.askpass_$k; printf '#!/bin/sh\ncase "$1" in Username*) echo %s;; *) echo "$HF_TOKEN";; esac\n' $NS > $A; chmod 700 $A
-  GIT_ASKPASS=$A GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1 git clone -q https://huggingface.co/$NS/$r $G >> $L 2>&1 || { echo "[$(ts)] PUB_FAIL clone $r" >> $L; rm -f $A; exit 1; }
+  GIT_ASKPASS=$A GIT_TERMINAL_PROMPT=0 GIT_LFS_SKIP_SMUDGE=1 git -c credential.helper= clone -q https://huggingface.co/$NS/$r $G >> $L 2>&1 || { echo "[$(ts)] PUB_FAIL clone $r" >> $L; rm -f $A; exit 1; }
   rm -f $A
   gitleaks git $G --no-banner > $D/publish_${k}_$r.gitleaks.log 2>&1; gl=$?
   em=$(git -C $G log --all -p -- . ':!tokenizer.json' ':!vocab.json' ':!merges.txt' | grep -aEo '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}' | grep -v 'users.noreply\|noreply@\|@huggingface.co' | sort -u | head -5)
