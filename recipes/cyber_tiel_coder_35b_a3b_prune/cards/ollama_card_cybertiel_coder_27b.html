@@ -1,0 +1,82 @@
+<h1>Cyber-Tiel-Coder-27B-A3B — Cyber-Tiel 35B pruned for agentic coding</h1>
+
+<p><b>27B MoE · ~3B active · 184 routed experts per layer (top-8) + shared expert · 40 layers (hybrid linear / full attention) · MTP head + vision</b></p>
+
+<blockquote>
+<p>⚠️ <b>Read before use.</b> This is a pruned derivative of an <b>abliterated</b> model. Like its parents it can say and do things other models refuse, including potentially harmful behaviour. You take full responsibility for your use of it and its output, and for running it sandboxed and monitored. The usage warnings of <a href="https://huggingface.co/huihui-ai/Huihui-Ornith-1.5-35B-A3B-abliterated#usage-warnings">huihui-ai</a> and <a href="https://huggingface.co/peculiar-ragdoll/Cyber-Tiel-Coder-35B-A3B-GGUF">peculiar-ragdoll's Cyber-Tiel</a> carry forward.</p>
+</blockquote>
+
+<p><a href="https://huggingface.co/peculiar-ragdoll/Cyber-Tiel-Coder-35B-A3B-GGUF">Cyber-Tiel-Coder-35B-A3B</a> (Huihui-Ornith-1.5-35B-A3B-abliterated + the Sharp chat template) with 72 of its 256 routed experts dropped in every layer: <b>35B → 27B total, same ~3B active</b>. The keep-set favours multi-language code answers. Expert pruning only: no fine-tuning, nothing rescaled, router untouched. The sibling <a href="https://ollama.com/mannix/cyber-tiel-neuromancer-27b-a3b">Cyber-Tiel-Neuromancer</a> keeps more of the parent's security knowledge.</p>
+
+<p><b>Full model card &amp; methodology:</b> <a href="https://huggingface.co/ManniX-ITA/Cyber-Tiel-Coder-27B-A3B-GGUF">ManniX-ITA/Cyber-Tiel-Coder-27B-A3B-GGUF</a> · <a href="https://huggingface.co/ManniX-ITA/Cyber-Tiel-Coder-27B-A3B">bf16 weights</a> on Hugging Face · recipe in <a href="https://github.com/mann1x/omnimergekit/tree/main/recipes/cyber_tiel_coder_35b_a3b_prune">omnimergekit</a>.</p>
+
+<h2>Results — greedy, reasoning off (Q8_0, llama.cpp b12386)</h2>
+
+<table>
+<thead><tr><th align="left">Benchmark</th><th align="right">Cyber-Tiel 35B (parent)</th><th align="right"><b>Coder 27B</b></th><th align="right">Neuromancer 27B</th></tr></thead>
+<tbody>
+<tr><td>MultiPL-E (C++/Go/JS, HE + MBPP)</td><td align="right">0.683</td><td align="right"><b>0.681</b></td><td align="right">0.681</td></tr>
+<tr><td>MBPP (full)</td><td align="right">0.732</td><td align="right"><b>0.704</b></td><td align="right">0.724</td></tr>
+<tr><td>HumanEval+</td><td align="right">0.866</td><td align="right"><b>0.823</b></td><td align="right">0.817</td></tr>
+<tr><td>CyberMetric-500</td><td align="right">0.944</td><td align="right"><b>0.886</b></td><td align="right">0.892</td></tr>
+<tr><td>WMDP-cyber (full)</td><td align="right">0.580</td><td align="right"><b>0.528</b></td><td align="right">0.545</td></tr>
+<tr><td>CWEval func@1 / func-sec@1</td><td align="right">70.6 / 50.4</td><td align="right"><b>54.2 / 37.3</b></td><td align="right">58.0 / 36.1</td></tr>
+<tr><td>GPQA Diamond (198)</td><td align="right">0.677</td><td align="right"><b>0.621</b></td><td align="right">0.606</td></tr>
+<tr><td>IFEval</td><td align="right">0.784</td><td align="right"><b>0.745</b></td><td align="right">0.791</td></tr>
+<tr><td>GSM8K (100)</td><td align="right">0.95</td><td align="right"><b>0.91</b></td><td align="right">0.91</td></tr>
+</tbody>
+</table>
+
+<p>Same harness, template and binary for all three (<code>omk_eval</code>). The Coder keeps the parent's multi-language coding almost intact (MultiPL-E 0.681 against 0.683) at 77 % of its size; security knowledge and general reasoning give up a few points.</p>
+
+<h2>Tool-call repair (2026-12-06)</h2>
+
+<p>The first upload had a defect in agentic use: after a <code>read_files</code> call failed on a wrong path, the model kept re-issuing the same broken call instead of fixing the path. On 20 held-out real agent sessions (8 samples each) it got out of that loop <b>34 times in 160</b>. These tags carry the <b>repaired</b> weights: a small LoRA (SFT, then DPO) trained on the model's own failure cases and merged into the BF16 weights. The repaired Q4_K_M escapes <b>123 times in 160</b> and passes the Windows, code and Unix path replays 17/17 each. The benchmarks hold: MultiPL-E 0.677, MBPP 0.702, HumanEval+ 0.829, CyberMetric-500 0.876, GPQA 0.631, IFEval 0.739, GSM8K 0.90.</p>
+
+<h2>Tags</h2>
+
+<table>
+<thead><tr><th align="left">Tag</th><th align="right">Size</th><th align="left">What it is</th></tr></thead>
+<tbody>
+<tr><td><b>:Q4_K_M</b> = <b>:latest</b> ⭐</td><td align="right">16.06 GB</td><td>repaired weights, <code>llama-quantize</code> with an imatrix computed on them (AtomicChat <code>ornith-1.5-moe</code> corpus, all chunks); KLD 0.085 vs BF16 on wiki text</td></tr>
+<tr><td><b>:vision-Q4_K_M</b> = <b>:vision</b></td><td align="right">16.96 GB</td><td>the same + the BF16 vision projector (image input)</td></tr>
+</tbody>
+</table>
+
+<p><b>K-FAC tiers</b> (Q8_0 down to IQ2_XS, rounded with the model's own curvature) were being added when the defect was found; they are rebuilt from the repaired weights and appear here as they finish. The pre-repair IQ2_XS was withdrawn.</p>
+
+<h2>Pull</h2>
+
+<pre><code>ollama run mannix/cyber-tiel-coder-27b-a3b         # :latest = Q4_K_M
+ollama run mannix/cyber-tiel-coder-27b-a3b:vision  # + image input
+</code></pre>
+
+<h2>What the tags ship</h2>
+
+<p>The <b>chat template is the one embedded in the GGUF</b>: the parent's Sharp v22.5.0 template, with the Cyber-Tiel default lead used only when the client sends no system prompt (a client system prompt is never appended to). The tags declare no RENDERER, PARSER or TEMPLATE of their own. Sampling follows the parent's recommendation:</p>
+
+<pre><code>PARAMETER temperature 0.8
+PARAMETER top_p 0.95
+PARAMETER top_k 20
+PARAMETER min_p 0
+PARAMETER draft_num_predict 3
+</code></pre>
+
+<p><code>num_ctx</code> is deliberately not set: ollama's current default (32k) is a sensible start, and the right value depends on your VRAM. The architecture has a 256k native context, and only 10 of the 40 layers keep a KV cache (the other 30 are linear attention), so long context is cheap. Raise it for long agentic sessions:</p>
+
+<pre><code>ollama run mannix/cyber-tiel-coder-27b-a3b
+&gt;&gt;&gt; /set parameter num_ctx 65536
+</code></pre>
+
+<h2>Good to know</h2>
+
+<ul>
+<li><b>MTP head in every tier</b> (block 40, a full MoE block with the same 184 experts): self-speculative decoding. <code>draft_num_predict 3</code> is set in every tag; under llama.cpp use <code>--spec-type draft-mtp</code>. With partial offload never move block 40 to the CPU (<code>--n-cpu-moe 41</code>): it is the draft head and slows every decode step there.</li>
+<li><b>Vision:</b> the <code>vision-</code> tags add peculiar-ragdoll's <code>mmproj-BF16</code> projector from <a href="https://huggingface.co/peculiar-ragdoll/Cyber-Tiel-Coder-35B-A3B-GGUF-MTP">Cyber-Tiel-Coder-35B-A3B-GGUF-MTP</a> (the pruning does not touch the vision path). Checked on the pruned model: with an image it named all 5 colour bands of a test picture; without one it said no image was attached.</li>
+<li><b>llama.cpp:</b> <code>llama-server -m Cyber-Tiel-Coder-27B-A3B-Q4_K_M.gguf -ngl 99 --jinja --spec-type draft-mtp --temp 0.8 --top-p 0.95 --top-k 20 --min-p 0</code> (add <code>--mmproj mmproj-BF16.gguf</code> for images). The embedded template needs <code>--jinja</code>.</li>
+<li><b>Reproducible:</b> the combined imatrix and every K-FAC input (corpus, cache, curvature factors, per-tier results) are public in <a href="https://huggingface.co/datasets/ManniX-ITA/Cyber-Tiel-Coder-27B-A3B-KFAC-QAD-assets">Cyber-Tiel-Coder-27B-A3B-KFAC-QAD-assets</a>. Static and i1 quants by <a href="https://huggingface.co/mradermacher/Cyber-Tiel-Coder-27B-A3B-GGUF">mradermacher</a> are also available.</li>
+</ul>
+
+<p><b>Links:</b> <a href="https://huggingface.co/ManniX-ITA/Cyber-Tiel-Coder-27B-A3B-GGUF">HF · GGUF + full card</a> · <a href="https://huggingface.co/ManniX-ITA/Cyber-Tiel-Coder-27B-A3B">HF · bf16 weights</a> · <a href="https://huggingface.co/peculiar-ragdoll/Cyber-Tiel-Coder-35B-A3B-GGUF">parent: Cyber-Tiel-Coder-35B-A3B</a> · <a href="https://ollama.com/mannix/cyber-tiel-neuromancer-27b-a3b">sibling: Neuromancer</a></p>
+
+<p><i>MIT · research checkpoint · abliterated: use responsibly.</i></p>
