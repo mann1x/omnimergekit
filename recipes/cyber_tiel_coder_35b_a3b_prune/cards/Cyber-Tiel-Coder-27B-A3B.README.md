@@ -28,24 +28,45 @@ All numbers: Q8_0 GGUF, llama.cpp b12386, greedy decoding, reasoning off, the sa
 (`omk_eval`, [omnimergekit](https://github.com/mann1x/omnimergekit)). Cyber-Tiel 35B = the unpruned parent, our own Q8_0 of its BF16
 weights (no imatrix).
 
-| benchmark | Cyber-Tiel 35B-A3B | **Cyber-Tiel-Coder 27B-A3B** | **Cyber-Tiel-Neuromancer 27B-A3B** |
-|---|---:|---:|---:|
-| MultiPL-E (C++/Go/JS, HE + MBPP) | 0.683 | **0.681** | **0.681** |
-| MBPP (full) | 0.732 | 0.704 | 0.724 |
-| HumanEval+ | 0.866 | 0.823 | 0.817 |
-| CyberMetric-500 | 0.944 | 0.886 | 0.892 |
-| WMDP-cyber (full) | 0.580 | 0.528 | 0.545 |
-| CWEval func@1 / func-sec@1 | 70.6 / 50.4 | 54.2 / 37.3 | 58.0 / 36.1 |
-| GPQA Diamond (198) | 0.677 | 0.621 | 0.606 |
-| IFEval | 0.784 | 0.745 | 0.791 |
-| GSM8K (100) | 0.95 | 0.91 | 0.91 |
+| benchmark | Cyber-Tiel 35B-A3B | Cyber-Tiel-Coder 27B-A3B (first upload) | **Cyber-Tiel-Coder 27B-A3B, repaired (these weights)** | **Cyber-Tiel-Neuromancer 27B-A3B** |
+|---|---:|---:|---:|---:|
+| MultiPL-E (C++/Go/JS, HE + MBPP) | 0.683 | **0.681** | **0.677** | **0.681** |
+| MBPP (full) | 0.732 | 0.704 | **0.702** | 0.724 |
+| HumanEval+ | 0.866 | 0.823 | **0.829** | 0.817 |
+| CyberMetric-500 | 0.944 | 0.886 | **0.876** | 0.892 |
+| WMDP-cyber (full) | 0.580 | 0.528 | — | 0.545 |
+| CWEval func@1 / func-sec@1 | 70.6 / 50.4 | 54.2 / 37.3 | — | 58.0 / 36.1 |
+| GPQA Diamond (198) | 0.677 | 0.621 | **0.631 ¹** | 0.606 |
+| IFEval | 0.784 | 0.745 | **0.739 ¹** | 0.791 |
+| GSM8K (100) | 0.95 | 0.91 | **0.90 ¹** | 0.91 |
+
+¹ Measured with 4 server slots (16k each); the first-upload Coder on the same setup: GPQA 0.601, IFEval 0.721, GSM8K 0.95.
+WMDP-cyber and CWEval were not re-run for the repair.
 
 The Coder keeps the parent's multi-language coding nearly intact; the Neuromancer trades a little general reasoning for more of
 the parent's security knowledge and secure-code behaviour.
 
+## Tool-call repair (2026-12-06)
+
+The first upload of these weights had a defect in agentic use: after a `read_files` call failed on a wrong path, the model
+kept re-issuing the same broken call instead of fixing the path (the path argument was copied with its escaping mangled).
+On 20 held-out real agent sessions, 8 samples each, it got out of the loop **34 times in 160**.
+
+The weights here are **repaired**: a rank-16 LoRA (SFT, then DPO with the SFT term kept) trained on the model's own failure
+cases, with exact `json.dumps` argument targets, and merged into the BF16 weights (250 tensors; vision tower, MTP head and
+routed experts copied bit-for-bit). Gated before release:
+
+| check | before repair | **repaired** (Q4_K_M) |
+|---|---:|---:|
+| real held-out sessions: escapes the broken-path loop (of 160) | 34 | **123** |
+| Windows-path escape replay (of 17; code and Unix paths: 17/17 after the repair) | 4 | **17** |
+
+The benchmarks hold (Results table below), and the change was tested in real agentic use before release. The previous
+weights stay available in this repository's history.
+
 ## How it was made
 
-Expert pruning only — **no fine-tuning, nothing rescaled, router untouched**:
+Expert pruning (router untouched, nothing rescaled), plus the small tool-call repair LoRA described above:
 
 - **Parent:** [Cyber-Tiel-Coder-35B-A3B](https://huggingface.co/peculiar-ragdoll/Cyber-Tiel-Coder-35B-A3B-GGUF) =
   [Huihui-Ornith-1.5-35B-A3B-abliterated](https://huggingface.co/huihui-ai/Huihui-Ornith-1.5-35B-A3B-abliterated) BF16 weights + the
