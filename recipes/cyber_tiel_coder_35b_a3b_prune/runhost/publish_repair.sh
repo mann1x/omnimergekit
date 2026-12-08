@@ -2,13 +2,13 @@
 # publish_repair.sh Coder -- bm-910 (owner 2026-12-06/07): the repaired weights REPLACE the files in both existing public repos;
 # the old pre-repair K-FAC IQ2_XS is deleted from the GGUF repo (owner 12-07). Fresh staging dirs (publish/repair_r5s50/), so no
 # stale upload-large-folder cache from the first upload. Otherwise publish.sh: verify sizes, full-history gitleaks, public.
-# Usage: publish.sh Coder|Neuromancer. Two repos per model: ManniX-ITA/<Name> (BF16 safetensors) and ManniX-ITA/<Name>-GGUF
+# Usage: publish_repair.sh Coder|Neuromancer (Coder = r5 step50, bm-910; Neuromancer = r5 step25, bm-911, owner 2026-12-08). Two repos per model: ManniX-ITA/<Name> (BF16 safetensors) and ManniX-ITA/<Name>-GGUF
 # (BF16 base GGUF per the bf16-checkpoint rule, Q8_0, Q4_K_M imatrix, imatrix.gguf). Created PRIVATE, uploaded with
 # `hf upload-large-folder` (resumable: rerun continues), remote file list + sizes verified, full-history gitleaks
 # (blob-less clone, GIT_ASKPASS, no token in URL/config) + email grep, then switched public. Drainable via ops_chains.txt.
 set -u
 k=${1:?Coder|Neuromancer}; N=Cyber-Tiel-$k-27B-A3B; NS=ManniX-ITA
-D=/mnt/sdc/ml/cybertiel; L=$D/publish_repair_$k.log; M=/mnt/sdc/ml/models; R=$D/release/$N; P=$D/publish/repair_r5s50
+D=/mnt/sdc/ml/cybertiel; L=$D/publish_repair_$k.log; M=/mnt/sdc/ml/models; R=$D/release/$N; MARK=$([ $k = Coder ] && echo repair_r5s50 || echo repair_r5s25); P=$D/publish/$MARK
 RD=/srv/ml/repos/omnimergekit/recipes/cyber_tiel_coder_35b_a3b_prune; HF=/srv/ml/envs/envs/omnimergekit/bin/hf
 PY=/srv/ml/envs/envs/omnimergekit/bin/python
 ts(){ date -u +%FT%TZ; }
@@ -17,7 +17,7 @@ grep -q "^$D/publish_repair_$k.pid|" $D/ops_chains.txt || echo "$D/publish_repai
 eval "$(grep -m1 '^export HF_TOKEN=' ~/.bashrc)"; export HF_TOKEN="${HF_TOKEN:?HF_TOKEN must be exported}"
 echo "[$(ts)] PUB_START $k repo $(git -C /srv/ml/repos/omnimergekit rev-parse --short HEAD)" >> $L
 for f in $N-BF16.gguf $N-Q8_0.gguf $N-Q4_K_M.gguf imatrix.dat; do [ -s $R/$f ] || { echo "[$(ts)] PUB_ABORT missing $R/$f" >> $L; exit 1; }; done
-[ -f $M/$N/.repair_r5s50 ] && [ -f $R/.repair_r5s50 ] || { echo "[$(ts)] PUB_ABORT $M/$N or $R is not the repaired build" >> $L; exit 1; }
+[ -f $M/$N/.$MARK ] && [ -f $R/.$MARK ] || { echo "[$(ts)] PUB_ABORT $M/$N or $R is not the repaired build" >> $L; exit 1; }
 for c in $N $N-GGUF; do
   grep -q "@@" $RD/cards/$c.README.md && { echo "[$(ts)] PUB_ABORT card $c has unfilled @@ fields" >> $L; exit 1; }
 done
@@ -44,7 +44,7 @@ print(f"verify {repo}: {len(remote)} remote files, mismatches {bad}")
 sys.exit(1 if bad else 0)
 PYV
   echo "[$(ts)] PUB_UPLOADED $r" >> $L
-  if [ $r = $N-GGUF ]; then $PY -c "from huggingface_hub import HfApi; HfApi().delete_file('$N-IQ2_XS.gguf', '$NS/$r', commit_message='remove the pre-repair K-FAC IQ2_XS (has the read_files loop bug); re-published from the repaired weights by the K-FAC ladder')" >> $L 2>&1 \
+  if [ $r = $N-GGUF ] && [ $k = Coder ]; then $PY -c "from huggingface_hub import HfApi; HfApi().delete_file('$N-IQ2_XS.gguf', '$NS/$r', commit_message='remove the pre-repair K-FAC IQ2_XS (has the read_files loop bug); re-published from the repaired weights by the K-FAC ladder')" >> $L 2>&1 \
     && echo "[$(ts)] PUB_REMOVED $N-IQ2_XS.gguf" >> $L || echo "[$(ts)] PUB_WARN IQ2_XS delete failed (already gone?)" >> $L; fi
   # full-history gitleaks before going public
   G=$P/.scan_$r; rm -rf $G; A=$P/.askpass_$k; printf '#!/bin/sh\ncase "$1" in Username*) echo %s;; *) echo "$HF_TOKEN";; esac\n' $NS > $A; chmod 700 $A
