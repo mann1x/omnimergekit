@@ -81,6 +81,12 @@ Expert pruning (router untouched, nothing rescaled), plus the small tool-call re
 - Full recipe, maps and every command:
   [omnimergekit/recipes/cyber_tiel_coder_35b_a3b_prune](https://github.com/mann1x/omnimergekit/tree/main/recipes/cyber_tiel_coder_35b_a3b_prune).
 
+## Recommended sampling
+
+`temperature 0.8`, `top_k 45`, `top_p 0.95`, `min_p 0`, `repetition_penalty 1.045` over the last 96 tokens, `presence_penalty 0`
+(tuned for this model, 2026-12). `generation_config.json` carries these values, so transformers and vLLM pick them up as
+defaults; llama.cpp: `--temp 0.8 --top-k 45 --top-p 0.95 --min-p 0 --repeat-last-n 96 --repeat-penalty 1.045 --presence-penalty 0`; ollama: `repeat_last_n 96`, `repeat_penalty 1.045`.
+
 ## Chat template
 
 The Sharp v22.5.0 template of the parent, with one change: the Cyber-Tiel default lead (identity line included) is used **only

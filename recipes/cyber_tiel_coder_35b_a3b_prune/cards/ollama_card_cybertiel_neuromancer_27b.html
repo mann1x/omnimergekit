@@ -53,12 +53,15 @@ ollama run mannix/cyber-tiel-neuromancer-27b-a3b:vision  # + image input
 
 <h2>What the tags ship</h2>
 
-<p>The <b>chat template is the one embedded in the GGUF</b>: the parent's Sharp v22.5.0 template, with the Cyber-Tiel default lead used only when the client sends no system prompt (a client system prompt is never appended to). The tags declare no RENDERER, PARSER or TEMPLATE of their own. Sampling follows the parent's recommendation:</p>
+<p>The <b>chat template is the one embedded in the GGUF</b>: the parent's Sharp v22.5.0 template, with the Cyber-Tiel default lead used only when the client sends no system prompt (a client system prompt is never appended to). The tags declare no RENDERER, PARSER or TEMPLATE of their own. Recommended sampling (tuned for this model, 2026-12; a mild repeat penalty over the last 96 tokens):</p>
 
 <pre><code>PARAMETER temperature 0.8
+PARAMETER top_k 45
 PARAMETER top_p 0.95
-PARAMETER top_k 20
 PARAMETER min_p 0
+PARAMETER repeat_last_n 96
+PARAMETER repeat_penalty 1.045
+PARAMETER presence_penalty 0
 PARAMETER draft_num_predict 3
 </code></pre>
 

@@ -1,0 +1,16 @@
+{
+    "bos_token_id": 248044,
+    "do_sample": true,
+    "eos_token_id": [
+        248046,
+        248044
+    ],
+    "pad_token_id": 248044,
+    "temperature": 0.8,
+    "top_k": 45,
+    "top_p": 0.95,
+    "min_p": 0.0,
+    "repetition_penalty": 1.045,
+    "penalty_last_n": 96,
+    "presence_penalty": 0.0
+}

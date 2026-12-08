@@ -45,13 +45,15 @@ the imatrix applies to Q4_K_M.
 
 ```bash
 llama-server -m Cyber-Tiel-Neuromancer-27B-A3B-Q4_K_M.gguf -ngl 99 --jinja --spec-type draft-mtp \
-  --temp 0.8 --top-p 0.95 --top-k 20 --min-p 0
+  --temp 0.8 --top-k 45 --top-p 0.95 --min-p 0 --repeat-last-n 96 --repeat-penalty 1.045 --presence-penalty 0
 ```
 
 - **MTP is in every file.** The multi-token-prediction head (block 40, `nextn_predict_layers = 1`) is kept in every quant;
   `--spec-type draft-mtp` turns on self-speculative decoding. Without it the head is loaded but unused. With partial offload
   never pass `--n-cpu-moe 41`: block 40 is the draft head, and moving it to the CPU slows every decode step.
-- **Sampling:** `--temp 0.8 --top-p 0.95 --top-k 20 --min-p 0`.
+- **Sampling (recommended, 2026-12):** `--temp 0.8 --top-k 45 --top-p 0.95 --min-p 0 --repeat-last-n 96 --repeat-penalty 1.045 --presence-penalty 0` (a mild repeat penalty over the last 96 tokens). The K-FAC tiers
+  also carry it in their GGUF metadata (`general.sampling.*`); files published before 2026-12-08 still embed the older
+  defaults, so pass the flags.
 - **Template:** the embedded chat template needs `--jinja`.
 
 ## Other quants
