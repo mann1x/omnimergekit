@@ -38,7 +38,7 @@ Quality vs the BF16 GGUF (llama-perplexity KLD, wiki.test.raw, 100 chunks × 512
 | Q4_K_M | 0.081 | 87.7 % | 13.01 |
 
 The Q8_0 KLD is higher than usual for that tier on this hybrid MoE; its PPL is not worse than BF16, and the Q8_0 is the tier
-every benchmark below was measured on (its tensors are identical to the evaluated file). Q8_0 does not use an imatrix in llama.cpp;
+every benchmark below was measured on (first-upload columns: tensors identical to the evaluated file; repaired column: a Q8_0 of the same merged weights built with llama.cpp's LoRA export instead of the safetensors merge). Q8_0 does not use an imatrix in llama.cpp;
 the imatrix applies to Q4_K_M.
 
 ## Run it
