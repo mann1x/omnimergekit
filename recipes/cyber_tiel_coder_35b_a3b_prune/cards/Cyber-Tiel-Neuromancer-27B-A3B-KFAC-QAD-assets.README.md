@@ -1,0 +1,47 @@
+---
+license: mit
+tags:
+  - quantization
+  - qad
+  - k-fac
+  - gguf
+  - qwen35moe
+  - moe
+base_model:
+  - ManniX-ITA/Cyber-Tiel-Neuromancer-27B-A3B
+pretty_name: Cyber-Tiel-Neuromancer-27B-A3B K-FAC + QAD assets
+---
+
+# Cyber-Tiel-Neuromancer-27B-A3B — K-FAC and QAD assets
+
+Everything needed to reproduce, audit or extend the low-bit quantization work on
+[ManniX-ITA/Cyber-Tiel-Neuromancer-27B-A3B](https://huggingface.co/ManniX-ITA/Cyber-Tiel-Neuromancer-27B-A3B): the on-policy corpus, the teacher (QAD) cache, the imatrices, the
+K-FAC curvature factors for the MLP (routed experts + shared expert) and attention, the grow probe, and the logs and evals
+of every stage. The published quants live in [ManniX-ITA/Cyber-Tiel-Neuromancer-27B-A3B-GGUF](https://huggingface.co/ManniX-ITA/Cyber-Tiel-Neuromancer-27B-A3B-GGUF).
+
+The pipeline is [omk-model-optimizer](https://github.com/mann1x/omk-model-optimizer) (`omk_qad`): K-FAC-aware rounding of
+llama.cpp quant types (every tier keeps llama-quantize's size and types), then quantization-aware distillation (QAD).
+
+**Status (2026-12-05):** repository created. The Neuromancer corpus, teacher cache, imatrix and K-FAC factors are built after the Coder ladder and uploaded here when each stage finishes.
+
+## Contents
+
+| path | what |
+|---|---|
+| `corpus_v1/` | on-policy corpus: `train.roles.jsonl` / `eval_part{1,2,3}.roles.jsonl` (scored roles), per-part builds, `corpus_card.json` + approval |
+| `cache/` | teacher cache built from `corpus_v1` with the bf16 model: top-k teacher logits per window (`train_*.pt`, `eval.pt`), the cache imatrix, identity and state |
+| `kfac/imatrix_combined.gguf` | the imatrix every tier is quantized and rounded with: the AtomicChat `ornith-1.5-moe` calibration imatrix combined with the cache imatrix (`imatrix_combine.log`, `imatrix_check.log`) |
+| `kfac/factors_mlp_attn_w512_s2048/` | K-FAC factors (A and G) of every routed expert, the shared expert and every attention projection (full attention + GatedDeltaNet), 512 windows × 2048 tokens, one sweep (`meta.json` = arguments) |
+| `kfac/grow_probe/` | the probe that set the drop-grow cut |
+| `kfac/*.log` | chain log (one sentinel line per stage), cache and factor logs |
+| `ladder/` | per tier: llama-quantize twin command, K-FAC rounding report, both arms' eval JSONs, sha256 of the published file |
+
+## Eval basis
+
+KL is measured against the bf16 teacher's cached top-k on the eval rows, on the positions the model generates only.
+On this MoE the BF16 GGUF itself scores KL ≈ 0.0064 against the torch teacher (bit-identical tensors; expert routing flips on
+backend rounding), so every tier number includes that floor (`ladder/base_gate/`).
+
+## License
+
+MIT, as the model.

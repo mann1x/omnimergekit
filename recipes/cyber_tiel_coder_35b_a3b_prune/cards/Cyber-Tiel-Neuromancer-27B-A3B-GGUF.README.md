@@ -20,26 +20,45 @@ tags: [gguf, llama.cpp, imatrix, qwen35moe, moe, pruned, abliterated, uncensored
 GGUF quants of **[Cyber-Tiel-Neuromancer-27B-A3B](https://huggingface.co/ManniX-ITA/Cyber-Tiel-Neuromancer-27B-A3B)** — Cyber-Tiel-Coder-35B-A3B pruned to 184 experts per layer
 (27B total, ~3B active). The chat template is embedded.
 
+> **Repaired 2026-12-08.** Every file here was rebuilt from the tool-call-repaired weights (see *Tool-call repair* below).
+
 | file | type | size | note |
 |---|---|---:|---|
 | `Cyber-Tiel-Neuromancer-27B-A3B-BF16.gguf` | BF16 | 48.9 GB | full precision base |
 | `Cyber-Tiel-Neuromancer-27B-A3B-Q8_0.gguf` | Q8_0 | 26.0 GB | the evaluated tier |
-| `Cyber-Tiel-Neuromancer-27B-A3B-Q4_K_M.gguf` | Q4_K_M | 15.0 GB | imatrix |
+| `Cyber-Tiel-Neuromancer-27B-A3B-Q4_K_M.gguf` | Q4_K_M | 15.0 GB | imatrix (the same release imatrix; it does not depend on the weights) |
 | `imatrix.gguf` | imatrix | | The parent's own cyber-weighted Cyber-Tiel imatrix (measured on the 35B, 800 chunks), sliced to the 184 experts this model keeps, in the same order, with a per-tensor shape check |
 
 Quality vs the BF16 GGUF (llama-perplexity KLD, wiki.test.raw, 100 chunks × 512 ctx):
 
 | tier | KLD | same top-p | PPL |
 |---|---:|---:|---:|
-| BF16 | — | — | 12.34 |
-| Q8_0 | 0.026 | 93.0 % | 12.26 |
-| Q4_K_M | 0.074 | 87.9 % | 12.43 |
+| BF16 | — | — | 12.90 |
+| Q8_0 | 0.028 | 92.7 % | 12.85 |
+| Q4_K_M | 0.081 | 87.7 % | 13.01 |
 
 The Q8_0 KLD is higher than usual for that tier on this hybrid MoE; its PPL is not worse than BF16, and the Q8_0 is the tier
 every benchmark below was measured on (its tensors are identical to the evaluated file). Q8_0 does not use an imatrix in llama.cpp;
 the imatrix applies to Q4_K_M.
 
-Run with a recent llama.cpp, e.g. `llama-server -m Cyber-Tiel-Neuromancer-27B-A3B-Q4_K_M.gguf --jinja -c 32768 -ngl 99`.
+## Run it
+
+```bash
+llama-server -m Cyber-Tiel-Neuromancer-27B-A3B-Q4_K_M.gguf -ngl 99 --jinja --spec-type draft-mtp \
+  --temp 0.8 --top-p 0.95 --top-k 20 --min-p 0
+```
+
+- **MTP is in every file.** The multi-token-prediction head (block 40, `nextn_predict_layers = 1`) is kept in every quant;
+  `--spec-type draft-mtp` turns on self-speculative decoding. Without it the head is loaded but unused. With partial offload
+  never pass `--n-cpu-moe 41`: block 40 is the draft head, and moving it to the CPU slows every decode step.
+- **Sampling:** `--temp 0.8 --top-p 0.95 --top-k 20 --min-p 0`.
+- **Template:** the embedded chat template needs `--jinja`.
+
+## Other quants
+
+[mradermacher](https://huggingface.co/mradermacher) publishes static and imatrix (i1) quants of this model:
+[static](https://huggingface.co/mradermacher/Cyber-Tiel-Neuromancer-27B-A3B-GGUF) ·
+[imatrix i1](https://huggingface.co/mradermacher/Cyber-Tiel-Neuromancer-27B-A3B-i1-GGUF).
 
 ## Results
 
@@ -47,24 +66,45 @@ All numbers: Q8_0 GGUF, llama.cpp b12386, greedy decoding, reasoning off, the sa
 (`omk_eval`, [omnimergekit](https://github.com/mann1x/omnimergekit)). Cyber-Tiel 35B = the unpruned parent, our own Q8_0 of its BF16
 weights (no imatrix).
 
-| benchmark | Cyber-Tiel 35B-A3B | **Cyber-Tiel-Coder 27B-A3B** | **Cyber-Tiel-Neuromancer 27B-A3B** |
-|---|---:|---:|---:|
-| MultiPL-E (C++/Go/JS, HE + MBPP) | 0.683 | **0.681** | **0.681** |
-| MBPP (full) | 0.732 | 0.704 | 0.724 |
-| HumanEval+ | 0.866 | 0.823 | 0.817 |
-| CyberMetric-500 | 0.944 | 0.886 | 0.892 |
-| WMDP-cyber (full) | 0.580 | 0.528 | 0.545 |
-| CWEval func@1 / func-sec@1 | 70.6 / 50.4 | 54.2 / 37.3 | 58.0 / 36.1 |
-| GPQA Diamond (198) | 0.677 | 0.621 | 0.606 |
-| IFEval | 0.784 | 0.745 | 0.791 |
-| GSM8K (100) | 0.95 | 0.91 | 0.91 |
+| benchmark | Cyber-Tiel 35B-A3B | **Cyber-Tiel-Coder 27B-A3B** | Cyber-Tiel-Neuromancer 27B-A3B (first upload) | **Cyber-Tiel-Neuromancer 27B-A3B, repaired (these weights)** |
+|---|---:|---:|---:|---:|
+| MultiPL-E (C++/Go/JS, HE + MBPP) | 0.683 | **0.681** | **0.681** | — |
+| MBPP (full) | 0.732 | 0.704 | 0.724 | — |
+| HumanEval+ | 0.866 | 0.823 | 0.817 | — |
+| CyberMetric-500 | 0.944 | 0.886 | 0.892 | — |
+| WMDP-cyber (full) | 0.580 | 0.528 | 0.545 | — |
+| CWEval func@1 / func-sec@1 | 70.6 / 50.4 | 54.2 / 37.3 | 58.0 / 36.1 | — |
+| GPQA Diamond (198) | 0.677 | 0.621 | 0.606 | **0.626 ¹** |
+| IFEval | 0.784 | 0.745 | 0.791 | **0.795 ¹** |
+| GSM8K (100) | 0.95 | 0.91 | 0.91 | — |
+
+¹ Measured with 4 server slots (16k each); the first-upload Neuromancer on the same setup: GPQA 0.631, IFEval 0.793.
+The other benchmarks were not re-run for the repair.
 
 The Coder keeps the parent's multi-language coding nearly intact; the Neuromancer trades a little general reasoning for more of
 the parent's security knowledge and secure-code behaviour.
 
+## Tool-call repair (2026-12-08)
+
+The first upload of these weights had a defect in agentic use: after a `read_files` call failed on a wrong path, the model
+kept re-issuing the same broken call instead of fixing the path (the path argument was copied with its escaping mangled).
+On 20 held-out real agent sessions, 8 samples each, it got out of the loop **31 times in 160**.
+
+The weights here are **repaired**: a rank-16 LoRA (SFT, then DPO with the SFT term kept) trained on the model's own failure
+cases, with exact `json.dumps` argument targets, and merged into the BF16 weights (250 tensors; vision tower, MTP head and
+routed experts copied bit-for-bit). The same repair as Cyber-Tiel-Coder-27B-A3B, with its own corpus. Gated before release:
+
+| check | before repair | **repaired** (Q4_K_M) |
+|---|---:|---:|
+| real held-out sessions: escapes the broken-path loop (of 160) | 31 | **102** |
+| Windows-path escape replay (of 17; code and Unix paths: 17/17 after the repair) | 0 | **17** |
+
+GPQA and IFEval hold (Results table below), and the change was tested in real agentic use before release. The previous
+weights stay available in this repository's history.
+
 ## How it was made
 
-Expert pruning only — **no fine-tuning, nothing rescaled, router untouched**:
+Expert pruning (router untouched, nothing rescaled), plus the small tool-call repair LoRA described above:
 
 - **Parent:** [Cyber-Tiel-Coder-35B-A3B](https://huggingface.co/peculiar-ragdoll/Cyber-Tiel-Coder-35B-A3B-GGUF) =
   [Huihui-Ornith-1.5-35B-A3B-abliterated](https://huggingface.co/huihui-ai/Huihui-Ornith-1.5-35B-A3B-abliterated) BF16 weights + the
