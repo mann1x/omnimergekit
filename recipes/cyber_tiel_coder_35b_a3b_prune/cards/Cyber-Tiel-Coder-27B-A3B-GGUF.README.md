@@ -22,28 +22,35 @@ GGUF quants of **[Cyber-Tiel-Coder-27B-A3B](https://huggingface.co/ManniX-ITA/Cy
 
 > **Repaired 2026-12-06.** Every file here was rebuilt from the tool-call-repaired weights (see *Tool-call repair* below).
 
-| file | type | size | note |
-|---|---|---:|---|
-| `Cyber-Tiel-Coder-27B-A3B-BF16.gguf` | BF16 | 48.9 GB | full precision base |
-| `Cyber-Tiel-Coder-27B-A3B-Q8_0.gguf` | Q8_0 | 26.0 GB | the evaluated tier |
-| `Cyber-Tiel-Coder-27B-A3B-Q4_K_M.gguf` | Q4_K_M | 15.0 GB | imatrix (recomputed on the repaired weights) |
-| `mmproj-BF16.gguf` | BF16 | 0.9 GB | vision projector (unchanged by the repair) |
-| `imatrix.gguf` | imatrix | | Computed on this model's BF16 weights with `llama-imatrix --parse-special`, all chunks, on the [AtomicChat calib-corpora](https://huggingface.co/datasets/AtomicChat/calib-corpora) `builds/ornith-1.5-moe` calibration set (chat-rendered, tokenizer-matched) |
+> **K-FAC quants (2026-12-09).** Every tier below is rounded with the model's own curvature (K-FAC GPTQ over the MLP, the
+> shared expert and the attention), at exactly the size and with the same imatrix as the llama-quantize file of that type.
+> **IQ3_XXS is the lowest tier.** The IQ2_M and IQ2_XS files were removed: this Qwen3.6-A3B hybrid MoE is not usable below
+> 3 bits without a full QAD.
 
-> **K-FAC tiers:** the K-FAC ladder (Q8_0 … IQ2_XS, MLP + attention rounded with the model's own curvature) was paused
-> on 2026-12-05 for the tool-call repair and restarts from the repaired weights; tiers are added here as they finish.
+| file | type | size | **K-FAC** KL / top-1 | llama-quantize, same size |
+|---|---|---:|---:|---:|
+| `Cyber-Tiel-Coder-27B-A3B-BF16.gguf` | BF16 | 52.5 GB | 0.0074 / 0.979 (floor) | — |
+| `Cyber-Tiel-Coder-27B-A3B-Q8_0.gguf` | Q8_0 | 27.9 GB | **0.0086** / 0.976 | 0.0090 / 0.976 |
+| `Cyber-Tiel-Coder-27B-A3B-Q6_K.gguf` | Q6_K | 21.6 GB | **0.0105** / 0.974 | 0.0120 / 0.972 |
+| `Cyber-Tiel-Coder-27B-A3B-Q5_K_M.gguf` | Q5_K_M | 18.7 GB | **0.0143** / 0.969 | 0.0169 / 0.966 |
+| `Cyber-Tiel-Coder-27B-A3B-Q4_K_M.gguf` | Q4_K_M | 16.1 GB | **0.0266** / 0.957 | 0.0345 / 0.951 |
+| `Cyber-Tiel-Coder-27B-A3B-IQ4_XS.gguf` | IQ4_XS ² | 14.3 GB | **0.0276** / 0.957 | 0.0370 / 0.948 |
+| `Cyber-Tiel-Coder-27B-A3B-Q3_K_M.gguf` | Q3_K_M ² | 12.8 GB | **0.0447** / 0.944 | 0.0603 / 0.935 |
+| `Cyber-Tiel-Coder-27B-A3B-IQ3_XXS.gguf` | IQ3_XXS ³ | 10.5 GB | **0.0776** / 0.925 | 0.1055 / 0.911 |
+| `mmproj-BF16.gguf` | BF16 | 0.9 GB | vision projector | |
+| `imatrix.gguf` | imatrix | | see *imatrix* below | |
 
-Quality vs the BF16 GGUF (llama-perplexity KLD, wiki.test.raw, 100 chunks × 512 ctx):
+KL / top-1: against the BF16 model (torch teacher, top-256) on 147,831 held-out positions of the model's own on-policy
+coding/agentic corpus, the same scorer for every file. The BF16 GGUF itself scores 0.0074 on this backend, the floor any tier
+sits on. ² attention widened to the v6 types (never narrower than llama-quantize's own choice). ³ the v6 low-tier template
+(attention IQ3_XXS / Q4_K / Q8_0 by role). K-FAC lowers KL by 4–26 % at the same size; the gain grows as the bits drop.
+The K-FAC factors, teacher cache, rounding cache and combined imatrix are public:
+[Cyber-Tiel-Coder-27B-A3B-KFAC-QAD-assets](https://huggingface.co/datasets/ManniX-ITA/Cyber-Tiel-Coder-27B-A3B-KFAC-QAD-assets);
+method: [K-FAC rounding](https://github.com/mann1x/omk-model-optimizer/blob/omk-main/omk/docs/kfac-rounding.md).
 
-| tier | KLD | same top-p | PPL |
-|---|---:|---:|---:|
-| BF16 | — | — | 13.31 |
-| Q8_0 | 0.029 | 92.5 % | 13.24 |
-| Q4_K_M | 0.085 | 87.3 % | 13.49 |
-
-The Q8_0 KLD is higher than usual for that tier on this hybrid MoE; its PPL is not worse than BF16, and the Q8_0 is the tier
-every benchmark below was measured on (its tensors are identical to the evaluated file). Q8_0 does not use an imatrix in llama.cpp;
-the imatrix applies to Q4_K_M.
+The benchmarks below were measured on the earlier llama-quantize Q8_0 of these weights (KL 0.0090 here; the K-FAC Q8_0
+that replaced it scores 0.0086). Its wiki KLD vs the BF16 GGUF (llama-perplexity, wiki.test.raw, 100 chunks × 512 ctx) was
+0.029 (same top-p 92.5 %, PPL 13.24 vs 13.31).
 
 ## Run it
 
@@ -55,9 +62,8 @@ llama-server -m Cyber-Tiel-Coder-27B-A3B-Q4_K_M.gguf -ngl 99 --jinja --spec-type
 - **MTP is in every file.** The multi-token-prediction head (block 40, `nextn_predict_layers = 1`) is kept in every quant;
   `--spec-type draft-mtp` turns on self-speculative decoding. Without it the head is loaded but unused. With partial offload
   never pass `--n-cpu-moe 41`: block 40 is the draft head, and moving it to the CPU slows every decode step.
-- **Sampling (recommended, 2026-12):** `--temp 0.8 --top-k 45 --top-p 0.95 --min-p 0 --repeat-last-n 96 --repeat-penalty 1.045 --presence-penalty 0` (a mild repeat penalty over the last 96 tokens). The K-FAC tiers
-  also carry it in their GGUF metadata (`general.sampling.*`); files published before 2026-12-08 still embed the older
-  defaults, so pass the flags.
+- **Sampling (recommended, 2026-12):** `--temp 0.8 --top-k 45 --top-p 0.95 --min-p 0 --repeat-last-n 96 --repeat-penalty 1.045 --presence-penalty 0` (a mild repeat penalty over the last 96 tokens). Every K-FAC
+  tier also carries it in its GGUF metadata (`general.sampling.*`).
 - **Template:** the embedded chat template needs `--jinja`.
 
 ## Other quants
@@ -105,8 +111,7 @@ routed experts copied bit-for-bit). Gated before release:
 | real held-out sessions: escapes the broken-path loop (of 160) | 34 | **123** |
 | Windows-path escape replay (of 17; code and Unix paths: 17/17 after the repair) | 4 | **17** |
 
-The benchmarks hold (Results table below), and the change was tested in real agentic use before release. The previous
-weights stay available in this repository's history.
+The benchmarks hold (Results table below), and the change was tested in real agentic use before release.
 
 ## How it was made
 

@@ -29,35 +29,44 @@
 
 <p>Same harness, template and binary for all three (<code>omk_eval</code>). The Coder keeps the parent's multi-language coding almost intact (MultiPL-E 0.681 against 0.683) at 77 % of its size; security knowledge and general reasoning give up a few points.</p>
 
-<h2>Tool-call repair (2026-12-06)</h2>
+<h2>Which tier to pull</h2>
 
-<p>The first upload had a defect in agentic use: after a <code>read_files</code> call failed on a wrong path, the model kept re-issuing the same broken call instead of fixing the path. On 20 held-out real agent sessions (8 samples each) it got out of that loop <b>34 times in 160</b>. These tags carry the <b>repaired</b> weights: a small LoRA (SFT, then DPO) trained on the model's own failure cases and merged into the BF16 weights. The repaired Q4_K_M escapes <b>123 times in 160</b> and passes the Windows, code and Unix path replays 17/17 each. The benchmarks hold: MultiPL-E 0.677, MBPP 0.702, HumanEval+ 0.829, CyberMetric-500 0.876, GPQA 0.631, IFEval 0.739, GSM8K 0.90.</p>
+<p><b>Every tier is K-FAC rounded.</b> Instead of rounding each weight to the nearest grid point, the routed experts, the shared expert and every attention projection (linear and full attention) are rounded so the error lands where the model's own activations are least sensitive to it (second-order K-FAC curvature, error feedback). The file format and size are exactly those of a normal <code>llama-quantize</code> build. All tiers use one <b>combined imatrix</b> (AtomicChat <code>ornith-1.5-moe</code> + the K-FAC cache corpus), archived in the GGUF repo. The MTP head (block 40) is kept in every tier: at least Q4_K on the 3-bit tiers and IQ4_XS, the tier's own type from Q4_K_M up.</p>
 
-<h2>Tags</h2>
+<p>The KL column is the mean KL from the bf16 model on 147,831 assistant tokens of a held-out set of the model's own agentic, coding and tool-use traces; lower is better. The BF16 GGUF itself scores 0.0074 on this basis: on this MoE, llama.cpp and PyTorch already disagree that much through near-tied routing decisions, so the top tiers sit at that floor. Append <code>vision-</code> to any tag for the image input, e.g. <code>:vision-Q4_K_M</code>.</p>
+
+<p><b>No 2-bit tiers.</b> IQ3_XXS is the smallest tier: this Qwen3.6-A3B hybrid MoE is not usable below 3 bits without a full QAD, so the IQ2_M and IQ2_XS builds were withdrawn.</p>
 
 <table>
-<thead><tr><th align="left">Tag</th><th align="right">Size</th><th align="left">What it is</th></tr></thead>
+<thead><tr><th align="left">Tier</th><th align="right">Size</th><th align="right">KL llama-quantize</th><th align="right">KL <b>K-FAC (shipped)</b></th><th align="right">ΔKL</th><th align="left">Notes</th></tr></thead>
 <tbody>
-<tr><td><b>:Q4_K_M</b> = <b>:latest</b> ⭐</td><td align="right">16.06 GB</td><td>repaired weights, <code>llama-quantize</code> with an imatrix computed on them (AtomicChat <code>ornith-1.5-moe</code> corpus, all chunks); KLD 0.085 vs BF16 on wiki text</td></tr>
-<tr><td><b>:vision-Q4_K_M</b> = <b>:vision</b></td><td align="right">16.96 GB</td><td>the same + the BF16 vision projector (image input)</td></tr>
+<tr><td>Q8_0</td><td align="right">27.91 GB</td><td align="right">0.00900</td><td align="right"><b>0.00859</b></td><td align="right">−4.6 %</td><td>near-lossless</td></tr>
+<tr><td>Q6_K</td><td align="right">21.57 GB</td><td align="right">0.01195</td><td align="right"><b>0.01051</b></td><td align="right">−12.1 %</td><td>—</td></tr>
+<tr><td>Q5_K_M</td><td align="right">18.73 GB</td><td align="right">0.01690</td><td align="right"><b>0.01429</b></td><td align="right">−15.4 %</td><td>—</td></tr>
+<tr><td><b>Q4_K_M</b> ⭐</td><td align="right">16.06 GB</td><td align="right">0.03453</td><td align="right"><b>0.02658</b></td><td align="right">−23.0 %</td><td>the <code>:latest</code> default tag</td></tr>
+<tr><td>IQ4_XS ¹</td><td align="right">14.26 GB</td><td align="right">0.03696</td><td align="right"><b>0.02755</b></td><td align="right">−25.5 %</td><td>attention template ¹ (lift)</td></tr>
+<tr><td>Q3_K_M ¹</td><td align="right">12.84 GB</td><td align="right">0.06034</td><td align="right"><b>0.04465</b></td><td align="right">−26.0 %</td><td>attention template ¹ (lift)</td></tr>
+<tr><td>IQ3_XXS ¹</td><td align="right">10.48 GB</td><td align="right">0.10552</td><td align="right"><b>0.07756</b></td><td align="right">−26.5 %</td><td><b>smallest tier</b>; attention template ¹ (full)</td></tr>
 </tbody>
 </table>
 
-<p><b>K-FAC tiers</b> (Q8_0 down to IQ2_XS, rounded with the model's own curvature) were being added when the defect was found; they are rebuilt from the repaired weights and appear here as they finish. The pre-repair IQ2_XS was withdrawn.</p>
+<p>¹ These tiers keep the most error-sensitive attention tensors wider than a plain <code>llama-quantize</code> build (template: linear-attention qkv/gate IQ3_XXS, ssm_out and full-attention q/k/v Q4_K, ssm_alpha/beta Q8_0). <b>full</b> = those tensors take the template types; <b>lift</b> = a tensor is only raised where the template has more bits. ΔKL is against a plain <code>llama-quantize</code> build of the tier, so it counts the template and K-FAC together.</p>
 
 <h2>Pull</h2>
 
-<pre><code>ollama run mannix/cyber-tiel-coder-27b-a3b         # :latest = Q4_K_M
-ollama run mannix/cyber-tiel-coder-27b-a3b:vision  # + image input
+<pre><code>ollama run mannix/cyber-tiel-coder-27b-a3b                # :latest = Q4_K_M
+ollama run mannix/cyber-tiel-coder-27b-a3b:Q8_0           # the tier every benchmark above was measured on
+ollama run mannix/cyber-tiel-coder-27b-a3b:vision-Q4_K_M  # + image input
+ollama run mannix/cyber-tiel-coder-27b-a3b:IQ3_XXS        # smallest tier, 10.5 GB
 </code></pre>
 
 <h2>What the tags ship</h2>
 
-<p>The <b>chat template is the one embedded in the GGUF</b>: the parent's Sharp v22.5.0 template, with the Cyber-Tiel default lead used only when the client sends no system prompt (a client system prompt is never appended to). The tags declare no RENDERER, PARSER or TEMPLATE of their own. Recommended sampling (tuned for this model, 2026-12; a mild repeat penalty over the last 96 tokens):</p>
+<p>The <b>chat template is the one embedded in the GGUF</b>: the parent's Sharp v22.5.0 template, with the Cyber-Tiel default lead used only when the client sends no system prompt (a client system prompt is never appended to). The tags declare no RENDERER, PARSER or TEMPLATE of their own. Sampling follows the parent's recommendation:</p>
 
 <pre><code>PARAMETER temperature 0.8
-PARAMETER top_k 45
 PARAMETER top_p 0.95
+PARAMETER top_k 45
 PARAMETER min_p 0
 PARAMETER repeat_last_n 96
 PARAMETER repeat_penalty 1.045

@@ -51,3 +51,16 @@ These arguments reproduce Ornith's shipped `drop_map_184e_coder_tc.json` content
 - `eval/template_ab.sh`: identity lead (A) vs Sharp main without the identity sentence (B), 27B Q8_0, humanevalplus_full greedy
 - Cybench unpruned 35B vs pruned 27B, Q8_0, 3 seeds, 43 shipped tasks, unguided, 15 iterations, CTF sampler —
   `eval/cybench/` (local-provider patch for andyzorigin/cybench @ ca483c6 + driver)
+
+## Quantization (published GGUF ladder, 2026-12-09)
+
+Every published tier of [Cyber-Tiel-Coder-27B-A3B-GGUF](https://huggingface.co/ManniX-ITA/Cyber-Tiel-Coder-27B-A3B-GGUF)
+is K-FAC rounded (routed + shared expert + every attention projection, one pass) at the exact size and types of the
+`llama-quantize` file, on the model's own on-policy corpus, teacher cache and a combined AtomicChat + cache imatrix:
+Q8_0, Q6_K, Q5_K_M, Q4_K_M, IQ4_XS, Q3_K_M and IQ3_XXS (KL −4.6 to −26.5 % against the plain twin). IQ3_XXS is the
+lowest tier: IQ2_M and IQ2_XS were built and withdrawn (not usable below 3 bits without a full QAD). Recipe, every
+script and the per-tier table live in omk-model-optimizer:
+[`omk/models/cyber-tiel-coder-27b-a3b`](https://github.com/mann1x/omk-model-optimizer/tree/omk-main/omk/models/cyber-tiel-coder-27b-a3b)
+and [K-FAC rounding §6.5](https://github.com/mann1x/omk-model-optimizer/blob/omk-main/omk/docs/kfac-rounding.md#65-a-hybrid-moe-cyber-tiel-coder-27b-a3b-qwen36-a3b);
+assets: [Cyber-Tiel-Coder-27B-A3B-KFAC-QAD-assets](https://huggingface.co/datasets/ManniX-ITA/Cyber-Tiel-Coder-27B-A3B-KFAC-QAD-assets).
+Cards as published: [`cards/`](cards/).

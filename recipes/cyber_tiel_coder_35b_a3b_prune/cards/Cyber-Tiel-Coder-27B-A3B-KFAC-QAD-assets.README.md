@@ -22,7 +22,11 @@ of every stage. The published quants live in [ManniX-ITA/Cyber-Tiel-Coder-27B-A3
 The pipeline is [omk-model-optimizer](https://github.com/mann1x/omk-model-optimizer) (`omk_qad`): K-FAC-aware rounding of
 llama.cpp quant types (every tier keeps llama-quantize's size and types), then quantization-aware distillation (QAD).
 
-**Status (2026-12-05):** corpus, teacher cache, combined imatrix and the K-FAC factors (MLP: routed + shared expert; attention) are complete. The 10-tier K-FAC ladder is being built and published to [Cyber-Tiel-Coder-27B-A3B-GGUF](https://huggingface.co/ManniX-ITA/Cyber-Tiel-Coder-27B-A3B-GGUF) tier by tier; its per-tier eval JSONs and logs are added to `ladder/` as they finish. The QAD run comes after the Neuromancer ladder.
+**Status (2026-12-09):** complete. The K-FAC ladder ran on the tool-call-repaired weights (cache, combined imatrix and
+factors all rebuilt on them, 2026-12-08); the 7 published tiers are Q8_0, Q6_K, Q5_K_M, Q4_K_M, IQ4_XS, Q3_K_M and IQ3_XXS
+(K-FAC lowers KL by 4.6–26.5 % at the same size). IQ2_M and IQ2_XS were built and scored (their records stay in `ladder/`)
+but **withdrawn**: this A3B hybrid MoE is not usable below 3 bits without a full QAD, which these assets are kept for.
+Recipe, scripts and the full table: [omk-model-optimizer `omk/models/cyber-tiel-coder-27b-a3b`](https://github.com/mann1x/omk-model-optimizer/tree/omk-main/omk/models/cyber-tiel-coder-27b-a3b).
 
 ## Contents
 
@@ -35,11 +39,12 @@ llama.cpp quant types (every tier keeps llama-quantize's size and types), then q
 | `kfac/grow_probe/` | the probe that set the drop-grow cut |
 | `kfac/*.log` | chain log (one sentinel line per stage), cache and factor logs |
 | `ladder/` | per tier: llama-quantize twin command, K-FAC rounding report, both arms' eval JSONs, sha256 of the published file |
+| `ladder/kfac_cache/` | the rounding cache (`kfac_round --cache`: finished layer-tensors, byte-identical on reuse) |
 
 ## Eval basis
 
 KL is measured against the bf16 teacher's cached top-k on the eval rows, on the positions the model generates only.
-On this MoE the BF16 GGUF itself scores KL ≈ 0.0064 against the torch teacher (bit-identical tensors; expert routing flips on
+On this MoE the BF16 GGUF itself scores KL 0.00742 / top-1 0.9785 against the torch teacher on 147,831 positions (bit-identical tensors; expert routing flips on
 backend rounding), so every tier number includes that floor (`ladder/base_gate/`).
 
 ## License

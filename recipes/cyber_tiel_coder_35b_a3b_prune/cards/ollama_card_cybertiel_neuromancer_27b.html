@@ -29,35 +29,44 @@
 
 <p>Same harness, template and binary for all three (<code>omk_eval</code>). Against the Coder, the Neuromancer keeps more of the parent's security knowledge and secure-code behaviour (CyberMetric 0.892, WMDP-cyber 0.545, CWEval func@1 58.0) and instruction following (IFEval 0.791), with identical multi-language coding (MultiPL-E 0.681); it gives up a little general reasoning (GPQA 0.606).</p>
 
-<h2>Tool-call repair (2026-12-08)</h2>
+<h2>Which tier to pull</h2>
 
-<p>The first upload had a defect in agentic use: after a <code>read_files</code> call failed on a wrong path, the model kept re-issuing the same broken call instead of fixing the path. On 20 held-out real agent sessions (8 samples each) it got out of that loop <b>31 times in 160</b>. These tags carry the <b>repaired</b> weights: a small LoRA (SFT, then DPO) trained on the model's own failure cases and merged into the BF16 weights, the same repair as the Coder with its own corpus. The repaired Q4_K_M escapes <b>102 times in 160</b> and passes the Windows-path replay 17/17 (0/17 before). GPQA and IFEval hold: 0.626 and 0.795 against 0.631 and 0.793 for the first upload on the same setup; the other benchmarks above were measured on the first upload and not re-run.</p>
+<p><b>Every tier is K-FAC rounded.</b> Instead of rounding each weight to the nearest grid point, the routed experts, the shared expert and every attention projection (linear and full attention) are rounded so the error lands where the model's own activations are least sensitive to it (second-order K-FAC curvature, error feedback). The file format and size are exactly those of a normal <code>llama-quantize</code> build. All tiers use one <b>combined imatrix</b>: the parent's cyber-weighted Cyber-Tiel imatrix (sliced to the 184 experts this model keeps) + the K-FAC cache corpus, archived in the GGUF repo. The MTP head (block 40) is kept in every tier: at least Q4_K on the 3-bit tiers and IQ4_XS, the tier's own type from Q4_K_M up.</p>
 
-<h2>Tags</h2>
+<p>The KL column is the mean KL from the bf16 model on @@NSCORED@@ assistant tokens of a held-out set of the model's own agentic, coding and tool-use traces; lower is better. The BF16 GGUF itself scores @@FLOOR@@ on this basis: on this MoE, llama.cpp and PyTorch already disagree that much through near-tied routing decisions, so the top tiers sit at that floor. Append <code>vision-</code> to any tag for the image input, e.g. <code>:vision-Q4_K_M</code>.</p>
+
+<p><b>No 2-bit tiers.</b> IQ3_XXS is the smallest tier: this Qwen3.6-A3B hybrid MoE is not usable below 3 bits without a full QAD.</p>
 
 <table>
-<thead><tr><th align="left">Tag</th><th align="right">Size</th><th align="left">What it is</th></tr></thead>
+<thead><tr><th align="left">Tier</th><th align="right">Size</th><th align="right">KL llama-quantize</th><th align="right">KL <b>K-FAC (shipped)</b></th><th align="right">ΔKL</th><th align="left">Notes</th></tr></thead>
 <tbody>
-<tr><td><b>:Q4_K_M</b> = <b>:latest</b> ⭐</td><td align="right">16.06 GB</td><td>repaired weights, <code>llama-quantize</code> with the parent's cyber-weighted Cyber-Tiel imatrix sliced to this model's experts; KLD 0.081 vs BF16 on wiki text</td></tr>
-<tr><td><b>:vision-Q4_K_M</b> = <b>:vision</b></td><td align="right">16.96 GB</td><td>the same + the BF16 vision projector (image input)</td></tr>
+<tr><td>Q8_0</td><td align="right">@@SIZE_Q8_0@@</td><td align="right">@@PTQ_Q8_0@@</td><td align="right"><b>@@KFAC_Q8_0@@</b></td><td align="right">@@D_Q8_0@@</td><td>near-lossless</td></tr>
+<tr><td>Q6_K</td><td align="right">@@SIZE_Q6_K@@</td><td align="right">@@PTQ_Q6_K@@</td><td align="right"><b>@@KFAC_Q6_K@@</b></td><td align="right">@@D_Q6_K@@</td><td>—</td></tr>
+<tr><td>Q5_K_M</td><td align="right">@@SIZE_Q5_K_M@@</td><td align="right">@@PTQ_Q5_K_M@@</td><td align="right"><b>@@KFAC_Q5_K_M@@</b></td><td align="right">@@D_Q5_K_M@@</td><td>—</td></tr>
+<tr><td><b>Q4_K_M</b> ⭐</td><td align="right">@@SIZE_Q4_K_M@@</td><td align="right">@@PTQ_Q4_K_M@@</td><td align="right"><b>@@KFAC_Q4_K_M@@</b></td><td align="right">@@D_Q4_K_M@@</td><td>the <code>:latest</code> default tag</td></tr>
+<tr><td>IQ4_XS ¹</td><td align="right">@@SIZE_IQ4_XS@@</td><td align="right">@@PTQ_IQ4_XS@@</td><td align="right"><b>@@KFAC_IQ4_XS@@</b></td><td align="right">@@D_IQ4_XS@@</td><td>attention template ¹ (lift)</td></tr>
+<tr><td>Q3_K_M ¹</td><td align="right">@@SIZE_Q3_K_M@@</td><td align="right">@@PTQ_Q3_K_M@@</td><td align="right"><b>@@KFAC_Q3_K_M@@</b></td><td align="right">@@D_Q3_K_M@@</td><td>attention template ¹ (lift)</td></tr>
+<tr><td>IQ3_XXS ¹</td><td align="right">@@SIZE_IQ3_XXS@@</td><td align="right">@@PTQ_IQ3_XXS@@</td><td align="right"><b>@@KFAC_IQ3_XXS@@</b></td><td align="right">@@D_IQ3_XXS@@</td><td><b>smallest tier</b>; attention template ¹ (full)</td></tr>
 </tbody>
 </table>
 
-<p><b>K-FAC tiers</b> (Q8_0 down to IQ2_XS, rounded with the model's own curvature) are built from the repaired weights and appear here as they finish.</p>
+<p>¹ These tiers keep the most error-sensitive attention tensors wider than a plain <code>llama-quantize</code> build (template: linear-attention qkv/gate IQ3_XXS, ssm_out and full-attention q/k/v Q4_K, ssm_alpha/beta Q8_0). <b>full</b> = those tensors take the template types; <b>lift</b> = a tensor is only raised where the template has more bits. ΔKL is against a plain <code>llama-quantize</code> build of the tier, so it counts the template and K-FAC together.</p>
 
 <h2>Pull</h2>
 
-<pre><code>ollama run mannix/cyber-tiel-neuromancer-27b-a3b         # :latest = Q4_K_M
-ollama run mannix/cyber-tiel-neuromancer-27b-a3b:vision  # + image input
+<pre><code>ollama run mannix/cyber-tiel-neuromancer-27b-a3b                # :latest = Q4_K_M
+ollama run mannix/cyber-tiel-neuromancer-27b-a3b:Q8_0           # the tier every benchmark above was measured on
+ollama run mannix/cyber-tiel-neuromancer-27b-a3b:vision-Q4_K_M  # + image input
+ollama run mannix/cyber-tiel-neuromancer-27b-a3b:IQ3_XXS  # smallest tier
 </code></pre>
 
 <h2>What the tags ship</h2>
 
-<p>The <b>chat template is the one embedded in the GGUF</b>: the parent's Sharp v22.5.0 template, with the Cyber-Tiel default lead used only when the client sends no system prompt (a client system prompt is never appended to). The tags declare no RENDERER, PARSER or TEMPLATE of their own. Recommended sampling (tuned for this model, 2026-12; a mild repeat penalty over the last 96 tokens):</p>
+<p>The <b>chat template is the one embedded in the GGUF</b>: the parent's Sharp v22.5.0 template, with the Cyber-Tiel default lead used only when the client sends no system prompt (a client system prompt is never appended to). The tags declare no RENDERER, PARSER or TEMPLATE of their own. Sampling follows the parent's recommendation:</p>
 
 <pre><code>PARAMETER temperature 0.8
-PARAMETER top_k 45
 PARAMETER top_p 0.95
+PARAMETER top_k 45
 PARAMETER min_p 0
 PARAMETER repeat_last_n 96
 PARAMETER repeat_penalty 1.045
@@ -77,7 +86,7 @@ PARAMETER draft_num_predict 3
 <li><b>MTP head in every tier</b> (block 40, a full MoE block with the same 184 experts): self-speculative decoding. <code>draft_num_predict 3</code> is set in every tag; under llama.cpp use <code>--spec-type draft-mtp</code>. With partial offload never move block 40 to the CPU (<code>--n-cpu-moe 41</code>): it is the draft head and slows every decode step there.</li>
 <li><b>Vision:</b> the <code>vision-</code> tags add peculiar-ragdoll's <code>mmproj-BF16</code> projector from <a href="https://huggingface.co/peculiar-ragdoll/Cyber-Tiel-Coder-35B-A3B-GGUF-MTP">Cyber-Tiel-Coder-35B-A3B-GGUF-MTP</a> (the pruning does not touch the vision path). Checked on the pruned Coder (same vision path): with an image it named all 5 colour bands of a test picture; without one it said no image was attached.</li>
 <li><b>llama.cpp:</b> <code>llama-server -m Cyber-Tiel-Neuromancer-27B-A3B-Q4_K_M.gguf -ngl 99 --jinja --spec-type draft-mtp --temp 0.8 --top-p 0.95 --top-k 20 --min-p 0</code> (add <code>--mmproj mmproj-BF16.gguf</code> for images). The embedded template needs <code>--jinja</code>.</li>
-<li><b>Reproducible:</b> the imatrix used for the Q4_K_M is in the <a href="https://huggingface.co/ManniX-ITA/Cyber-Tiel-Neuromancer-27B-A3B-GGUF">GGUF repo</a>; the K-FAC inputs (corpus, cache, curvature factors, per-tier results) will be published with the K-FAC tiers. Static and i1 quants by <a href="https://huggingface.co/mradermacher/Cyber-Tiel-Neuromancer-27B-A3B-GGUF">mradermacher</a> are also available.</li>
+<li><b>Reproducible:</b> the combined imatrix and every K-FAC input (corpus, cache, curvature factors, per-tier results) are public in <a href="https://huggingface.co/datasets/ManniX-ITA/Cyber-Tiel-Neuromancer-27B-A3B-KFAC-QAD-assets">Cyber-Tiel-Neuromancer-27B-A3B-KFAC-QAD-assets</a>. Static and i1 quants by <a href="https://huggingface.co/mradermacher/Cyber-Tiel-Neuromancer-27B-A3B-GGUF">mradermacher</a> are also available.</li>
 </ul>
 
 <p><b>Links:</b> <a href="https://huggingface.co/ManniX-ITA/Cyber-Tiel-Neuromancer-27B-A3B-GGUF">HF · GGUF + full card</a> · <a href="https://huggingface.co/ManniX-ITA/Cyber-Tiel-Neuromancer-27B-A3B">HF · bf16 weights</a> · <a href="https://huggingface.co/peculiar-ragdoll/Cyber-Tiel-Coder-35B-A3B-GGUF">parent: Cyber-Tiel-Coder-35B-A3B</a> · <a href="https://ollama.com/mannix/cyber-tiel-coder-27b-a3b">sibling: Coder</a></p>
