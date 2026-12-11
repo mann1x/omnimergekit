@@ -78,6 +78,16 @@ OL_STRIP_TEMPLATE="${OL_STRIP_TEMPLATE:-0}"
 # hardware-dependent and n=3 is near-peak on both. Set DRAFT_N=0 to omit the parameter for a
 # model with no MTP block.
 DRAFT_N="${DRAFT_N:-3}"
+# OL_ADAPTER=<file> -- an ADAPTER layer baked into every tag (text and vision), e.g. the
+# OmnimergeLoop recurrent-depth loop adapter. Empty (default) = no ADAPTER line, so every
+# existing invocation emits the byte-identical Modelfile. After each create the STORED
+# manifest must carry an image.adapter layer whose digest is this file's sha256, else the
+# tier is not pushed. Stock ollama refuses ADAPTER at create: pair it with OL_CLI=xollama.
+OL_ADAPTER="${OL_ADAPTER-}"
+# OL_CLI -- the client binary every `ollama ...` call below goes through (default stock
+# `ollama`). For xollama also export XOLLAMA_HOST so the client reaches that daemon.
+OL_CLI="${OL_CLI:-ollama}"
+ollama(){ command "$OL_CLI" "$@"; }
 
 # Resolve the GC helper next to THIS script, never relative to cwd -- the loop is normally
 # launched detached from an arbitrary directory.
@@ -95,6 +105,25 @@ fi
 # blobs, so without the GC the store grows by a full tier each pass and the loop stalls on
 # the disk floor mid-campaign (measured: 113G -> 207G over 10 tiers, 2026-08-21).
 [ -f "$GCPY" ] || { say "REFUSE: no ollama_gc_orphans.py next to this script ($GCPY)"; exit 1; }
+ADAPTER_LINE=""
+if [ -n "$OL_ADAPTER" ]; then
+  [ -s "$OL_ADAPTER" ] || { say "REFUSE: no adapter at $OL_ADAPTER"; exit 1; }
+  ADAPTER_SHA=$(sha256sum "$OL_ADAPTER" | cut -d' ' -f1)
+  ADAPTER_LINE="ADAPTER $OL_ADAPTER"
+  say "adapter: $OL_ADAPTER sha256 $ADAPTER_SHA (client $OL_CLI)"
+fi
+assert_stored_adapter(){   # $1 = tag; no-op without OL_ADAPTER
+  [ -n "$OL_ADAPTER" ] || return 0
+  local full="$1" mf
+  mf="$OL_STORE/manifests/registry.ollama.ai/${full%%:*}/${full##*:}"
+  "$PY" - "$mf" "$ADAPTER_SHA" <<'PYAD' || { say "  REFUSE: $full has no image.adapter layer sha256:$ADAPTER_SHA"; return 1; }
+import json, sys
+m = json.load(open(sys.argv[1]))
+ok = [l for l in m.get("layers", []) if l.get("mediaType") == "application/vnd.ollama.image.adapter"
+      and l.get("digest") == "sha256:" + sys.argv[2]]
+sys.exit(0 if len(ok) == 1 else 1)
+PYAD
+}
 
 # Daemon-resolved store, for the no-TEMPLATE gate below. Resolved the way the DAEMON
 # sees it (OLLAMA_MODELS -> unit Environment -> daemon user's home), never guessed.
@@ -302,7 +331,7 @@ PYEOF
   TXT="$OL_BASE:$T"
   VIS="$OL_BASE:vision-$T"
 
-  { echo "FROM $G"; emit_params; } > "$WORK/Modelfile.$T"
+  { echo "FROM $G"; [ -z "$ADAPTER_LINE" ] || echo "$ADAPTER_LINE"; emit_params; } > "$WORK/Modelfile.$T"
   ollama create "$TXT" -f "$WORK/Modelfile.$T" >"$WORK/create.$T.log" 2>&1 \
       || { say "$T: create text FAILED"; tail -5 "$WORK/create.$T.log"; continue; }   # keep $G
 
@@ -326,7 +355,7 @@ PYEOF
     # line that was never in the text Modelfile. Measured 2026-09-09 on IQ2_S: the text
     # tag came out with template NONE and the vision tag with '{{ .Prompt }}', so the
     # two tags silently diverged on the exact axis emit_params exists to keep identical.
-    { echo "FROM $G"; echo "FROM $MMPROJ"; emit_params; } > "$WORK/Modelfile.vis.$T"
+    { echo "FROM $G"; echo "FROM $MMPROJ"; [ -z "$ADAPTER_LINE" ] || echo "$ADAPTER_LINE"; emit_params; } > "$WORK/Modelfile.vis.$T"
     ollama create "$VIS" -f "$WORK/Modelfile.vis.$T" >"$WORK/create.vis.$T.log" 2>&1 \
         || { say "$T: create vision FAILED"; ok=0; }
     if [ "$ok" = 1 ]; then
@@ -352,6 +381,10 @@ PYEOF
 
 
   assert_stored_identity "$TXT" || { say "$T: IDENTITY GATE FAIL"; ollama rm "$TXT" "$VIS" >/dev/null 2>&1; continue; }
+  assert_stored_adapter "$TXT" || { say "$T: ADAPTER GATE FAIL"; ollama rm "$TXT" "$VIS" >/dev/null 2>&1; continue; }
+  if [ "$MMPROJ" != none ]; then
+    assert_stored_adapter "$VIS" || { say "$T: ADAPTER GATE FAIL (vision)"; ollama rm "$TXT" "$VIS" >/dev/null 2>&1; continue; }
+  fi
   if [ "$MMPROJ" != none ]; then
     assert_stored_identity "$VIS" || { say "$T: IDENTITY GATE FAIL (vision)"; ollama rm "$TXT" "$VIS" >/dev/null 2>&1; continue; }
   fi
