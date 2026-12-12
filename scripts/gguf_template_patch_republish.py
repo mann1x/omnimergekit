@@ -151,7 +151,15 @@ def verify(before, after_path, want_tpl):
         return "non-zero padding"
     # Independent reader (llama.cpp's gguf-py) on the whole file: tensor count + every tensor in range.
     from gguf import GGUFReader
-    r = GGUFReader(after_path)
+    try:
+        r = GGUFReader(after_path)
+    except ValueError as e:
+        if "GGMLQuantizationType" not in str(e):
+            raise
+        # opencoti-only types (PTQ1_0=143, PQ2_0) are unknown to stock gguf-py; the byte-identity
+        # checks above (tensor table, every other KV, data offset) still hold for these tiers.
+        log("   gguf-py cannot read this quant type (%s): cross-check skipped" % e)
+        return None
     if len(r.tensors) != struct.unpack_from("<Q", before.raw, 8)[0]:
         return "gguf-py tensor count %d" % len(r.tensors)
     fl = r.fields.get(KEY)
@@ -313,10 +321,13 @@ def process(api, a, fn, hub_sha, mirrors, edits):
                 return "ALREADY-OK"
             return "FAILEDIT: %s" % e
         if a.dry_run:
-            return "DRY(header %d -> %d bytes, data offset %d)" % (h.end, len(hdr.rstrip(b"\0")), h.data_off)
+            return "DRY(header end %d -> %d, data offset %d)" % (h.end, h.end + len(want_tpl) - len(h.template()), h.data_off)
         with open(local, "r+b") as f:
             f.write(hdr)
-        bad = verify(h, local, want_tpl)
+        try:
+            bad = verify(h, local, want_tpl)
+        except Exception as e:
+            bad = "verify raised %s: %s" % (type(e).__name__, e)
         if bad:
             return "FAILVERIFY: %s" % bad
         new_sha = sha256_file(local)
