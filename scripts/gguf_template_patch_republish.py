@@ -197,6 +197,17 @@ def new_data_bytes(out):
     return max(vals) if vals else None
 
 
+def tx_bytes():
+    """Bytes sent on every non-loopback interface: what an upload actually put on the wire
+    (hf CLI prints no Xet dedup report without a TTY). Other senders only inflate it."""
+    tot = 0
+    for line in open("/proc/net/dev").read().splitlines()[2:]:
+        name, rest = line.split(":", 1)
+        if name.strip() != "lo" and not name.strip().startswith(("docker", "veth", "br-")):
+            tot += int(rest.split()[8])
+    return tot
+
+
 def upload(repo, local, fn, side_text, msg, tries=3):
     """Owner 2026-12-12: an upload may carry ONLY the metadata change. Goes through the hf CLI so
     hf_xet's dedup report ('New Data Upload') is captured; above TPLPATCH_MAX_NEW_MB, or with no
@@ -210,13 +221,17 @@ def upload(repo, local, fn, side_text, msg, tries=3):
     env = dict(os.environ, HF_HUB_DISABLE_PROGRESS_BARS="0", TQDM_MININTERVAL="5")
     try:
         for i in range(1, tries + 1):
+            t0 = tx_bytes()
             r = subprocess.run([hf, "upload", repo, stage, ".", "--commit-message", msg],
                                capture_output=True, text=True, timeout=7200, env=env)
+            sent = tx_bytes() - t0
             out = (r.stdout or "") + (r.stderr or "")
             if r.returncode == 0:
-                nb = new_data_bytes(out)
-                log("   %s:%s uploaded, new data %s" % (repo, fn, "unreported" if nb is None else "%.1f MB" % (nb / 1e6)))
-                return nb
+                rep = new_data_bytes(out)
+                log("   %s:%s uploaded: NIC sent %.1f MB, xet report %s (file %.2f GB)" % (
+                    repo, fn, sent / 1e6, "none" if rep is None else "%.1f MB" % (rep / 1e6),
+                    os.path.getsize(local) / 1e9))
+                return max(sent, rep or 0)
             log("   upload %s attempt %d rc=%d: %s" % (repo, i, r.returncode, out.strip()[-300:]))
             if i < tries:
                 time.sleep(60 * i)
