@@ -211,6 +211,64 @@ def tx_bytes():
     return tot
 
 
+def _proc_tree(root):
+    """PIDs of root and its descendants (from /proc)."""
+    kids = {}
+    for d in os.listdir("/proc"):
+        if d.isdigit():
+            try:
+                ppid = int(open("/proc/%s/stat" % d).read().rsplit(")", 1)[1].split()[1])
+            except (OSError, IndexError, ValueError):
+                continue
+            kids.setdefault(ppid, []).append(int(d))
+    out, todo = set(), [root]
+    while todo:
+        q = todo.pop()
+        if q not in out:
+            out.add(q)
+            todo.extend(kids.get(q, []))
+    return out
+
+
+def _sock_sent(pids, seen):
+    """Fold bytes_sent of every TCP socket owned by pids into seen {socket: max bytes}."""
+    try:
+        txt = subprocess.run(["ss", "-tnpiH"], capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    key = None
+    for line in txt.splitlines():
+        if "pid=" in line:
+            owned = any(("pid=%d," % q) in line for q in pids)
+            parts = line.split()
+            key = (parts[3], parts[4]) if owned and len(parts) > 4 else None
+        elif key is not None and "bytes_sent:" in line:
+            v = int(line.split("bytes_sent:", 1)[1].split()[0])
+            seen[key] = max(seen.get(key, 0), v)
+            key = None
+
+
+def run_counting(cmd, env, timeout):
+    """Run cmd; return (CompletedProcess-like, bytes its own TCP sockets sent). The NIC
+    counter alone counted a concurrent 7.25 GB ollama push as this upload (2026-12-12 Q4_K_S)."""
+    seen = {}
+    pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+    import threading
+    buf = []
+    th = threading.Thread(target=lambda: buf.append(pr.stdout.read()), daemon=True)
+    th.start()
+    t_end = time.monotonic() + timeout
+    while pr.poll() is None:
+        _sock_sent(_proc_tree(pr.pid), seen)
+        if time.monotonic() > t_end:
+            pr.kill()
+            break
+        time.sleep(0.5)
+    pr.wait()
+    th.join(30)
+    return pr.returncode, "".join(buf), (sum(seen.values()) if seen else None)
+
+
 def upload(repo, local, fn, side_text, msg, tries=3):
     """Owner 2026-12-12: an upload may carry ONLY the metadata change. Goes through the hf CLI so
     hf_xet's dedup report ('New Data Upload') is captured; above TPLPATCH_MAX_NEW_MB, or with no
@@ -225,17 +283,19 @@ def upload(repo, local, fn, side_text, msg, tries=3):
     try:
         for i in range(1, tries + 1):
             t0 = tx_bytes()
-            r = subprocess.run([hf, "upload", repo, stage, ".", "--commit-message", msg],
-                               capture_output=True, text=True, timeout=7200, env=env)
+            rc, out, own = run_counting([hf, "upload", repo, stage, ".", "--commit-message", msg],
+                                        env, 7200)
             sent = tx_bytes() - t0
-            out = (r.stdout or "") + (r.stderr or "")
-            if r.returncode == 0:
+            if rc == 0:
                 rep = new_data_bytes(out)
-                log("   %s:%s uploaded: NIC sent %.1f MB, xet report %s (file %.2f GB)" % (
-                    repo, fn, sent / 1e6, "none" if rep is None else "%.1f MB" % (rep / 1e6),
-                    os.path.getsize(local) / 1e9))
-                return max(sent, rep or 0)
-            log("   upload %s attempt %d rc=%d: %s" % (repo, i, r.returncode, out.strip()[-300:]))
+                # Decide on the upload's OWN sockets; the host NIC total only when no socket was seen.
+                basis = own if own is not None else sent
+                log("   %s:%s uploaded: own sockets sent %s, NIC sent %.1f MB (whole host), xet report %s "
+                    "(file %.2f GB)" % (repo, fn, "n/a" if own is None else "%.1f MB" % (own / 1e6),
+                                        sent / 1e6, "none" if rep is None else "%.1f MB" % (rep / 1e6),
+                                        os.path.getsize(local) / 1e9))
+                return max(basis, rep or 0)
+            log("   upload %s attempt %d rc=%d: %s" % (repo, i, rc, out.strip()[-300:]))
             if i < tries:
                 time.sleep(60 * i)
         raise RuntimeError("upload failed after %d attempts" % tries)
