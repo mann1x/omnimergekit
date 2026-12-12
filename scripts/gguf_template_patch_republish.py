@@ -184,6 +184,9 @@ def lfs_map(api, repo):
 
 
 MAX_NEW_MB = float(os.environ.get("TPLPATCH_MAX_NEW_MB", "256"))
+# Owner 2026-12-12: Xet dedup can miss part of a big tier (F16 54.7 GB re-sent 3.7 GB); a miss up
+# to this fraction of the file is accepted, anything above still stops the batch.
+MAX_NEW_FRAC = float(os.environ.get("TPLPATCH_MAX_NEW_FRAC", "0.10"))
 UNITS = {"B": 1, "KB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12, "kB": 1e3}
 
 
@@ -240,11 +243,12 @@ def upload(repo, local, fn, side_text, msg, tries=3):
         shutil.rmtree(stage, ignore_errors=True)
 
 
-def check_new(nb, where):
+def check_new(nb, where, size):
     if nb is None:
         return "ABORT-UPLOADSIZE-UNREPORTED(%s): stop and check by hand" % where
-    if nb > MAX_NEW_MB * 1e6:
-        return "ABORT-UPLOADSIZE(%s sent %.0f MB > %.0f MB)" % (where, nb / 1e6, MAX_NEW_MB)
+    cap = max(MAX_NEW_MB * 1e6, MAX_NEW_FRAC * size)
+    if nb > cap:
+        return "ABORT-UPLOADSIZE(%s sent %.0f MB > %.0f MB)" % (where, nb / 1e6, cap / 1e6)
     return None
 
 
@@ -325,7 +329,7 @@ def mirror_only(api, a, fn, orig_sha, new_sha, mirrors, marker):
                 continue
             nb = upload(repo, local, mfn, sidecar(api, repo, mfn, new_sha), a.message + " (%s)" % mfn)
             sizes.append("%s=%.1fMB" % (repo.split("/")[1], nb / 1e6))
-            stop = check_new(nb, repo)
+            stop = check_new(nb, repo, os.path.getsize(local))
             if stop:
                 return stop
         open(marker, "w").write("ok %s -> %s mirror-only %s\n" % (orig_sha, new_sha, sizes))
@@ -383,7 +387,7 @@ def process(api, a, fn, hub_sha, mirrors, edits):
         new_sha = sha256_file(local)
         nb = upload(a.repo, local, fn, sidecar(api, a.repo, fn, new_sha), a.message + " (%s)" % fn)
         sizes = ["%s=%s" % (a.repo.split("/")[1], "?" if nb is None else "%.1fMB" % (nb / 1e6))]
-        stop = check_new(nb, a.repo)
+        stop = check_new(nb, a.repo, os.path.getsize(local))
         if stop:
             open(marker, "w").write("ok-src-only %s -> %s %s\n" % (got, new_sha, sizes))
             return stop
@@ -397,7 +401,7 @@ def process(api, a, fn, hub_sha, mirrors, edits):
                 continue
             nb = upload(repo, local, mfn, sidecar(api, repo, mfn, new_sha), a.message + " (%s)" % mfn)
             sizes.append("%s=%s" % (repo.split("/")[1], "?" if nb is None else "%.1fMB" % (nb / 1e6)))
-            stop = check_new(nb, repo)
+            stop = check_new(nb, repo, os.path.getsize(local))
             if stop:
                 return stop
             done.append(repo.split("/")[1])
