@@ -29,6 +29,14 @@ samplers:
     top_p: 0.95
     top_k: 20
     do_sample: true
+  recommended_minp0:      # `recommended` + min_p 0.0 -- Ternary Bonsai 2.5 (PrismML card README l.101:
+                          # thinking mode min_p=0.0; l.104: "pass --min-p 0 explicitly"). Owner 2026-12-12:
+                          # "if it's 0 it must be set to 0". Without min_p the llama server runs its 0.05 default.
+    temperature: 0.6
+    top_p: 0.95
+    top_k: 20
+    min_p: 0.0
+    do_sample: true
   vendor:                 # exact generation_config.json values
     temperature: 1.0
     top_p: 0.95
