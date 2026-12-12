@@ -2925,6 +2925,13 @@ def main() -> None:
                             else int(ba.get("spec_n", args.spec_n)))
                     llama_extra += llamafile_mtp_extra(_mtp, _spn)
             requested_ctx = int(ba.get("llama_ctx", 32768))
+            # OMK_LLAMA_CTX overrides the template's llama_ctx floor for a GPU that cannot hold it
+            # (2026-12-12: lcb_v6_77q pins -c 262144 = 8 x 32k; on a 16 GB RTX 5080 the KV does not
+            # fit next to the model). Pair it with OMK_PARALLEL so ctx // parallel keeps the
+            # template's per-slot budget; the planner still bumps ctx UP if a slot would be short.
+            if os.environ.get("OMK_LLAMA_CTX"):
+                log(f"OMK_LLAMA_CTX={os.environ['OMK_LLAMA_CTX']} overrides template llama_ctx={requested_ctx}")
+                requested_ctx = int(os.environ["OMK_LLAMA_CTX"])
             # Per-slot ctx safety (ctx // parallel >= thinking_budget +
             # content_headroom) and GPU selection both live in
             # gpu_planner.build_plan so the llama and vLLM paths share identical
