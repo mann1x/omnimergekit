@@ -264,6 +264,195 @@ def estimate_kv_mib_per_slot(model_dir: str, ctx_tokens: int,
         return fallback
 
 
+# ── llama.cpp memory geometry from the GGUF header (2026-12-12) ─────────────
+# The config.json estimator above cannot see a GGUF: the llama path passes the
+# .gguf itself, there is no config.json, and the fallback constant (0.6 MiB per
+# 1k tokens) under-counts a Qwen3.8-27B q8_0 KV ~50x. On a 16 GB RTX 5080 that
+# planned aime_30 at -c 212992 x 4 (compute-buffer OOM) and let lcb_v6_77q's
+# pinned -c 262144 x 8 through (create_context failure). The llama plan now
+# reads the real per-token KV, per-slot recurrent state and a compute reserve.
+
+_LLAMA_COMPUTE_RESERVE_MIB = 1280   # compute buffers (opencoti ledger: ~974 MiB at
+                                    # n_ubatch 1024 on a 27B) + fit-plan slack
+_LLAMA_MTP_RESERVE_MIB = 768        # NextN/MTP self-draft context (ledger: 583 MiB)
+_LLAMA_SAFETY_FRAC = 0.03           # of total VRAM, for fragmentation / drift
+_KV_BYTES = {"q8_0": 34 / 32, "q4_0": 18 / 32, "q4_1": 20 / 32, "q5_0": 22 / 32,
+             "q5_1": 24 / 32, "f16": 2.0, "bf16": 2.0, "f32": 4.0}
+
+
+def read_gguf_kv(path: str, wanted_prefixes: tuple[str, ...] = ()) -> dict:
+    """Header metadata of a GGUF (scalars, strings, arrays of scalars), streamed:
+    tensor data is never read and the tokenizer arrays are skipped by seeking."""
+    import struct
+    out: dict = {}
+    fixed = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f",
+             7: "<?", 10: "<Q", 11: "<q", 12: "<d"}
+    with open(path, "rb") as f:
+        if f.read(4) != b"GGUF":
+            raise ValueError("not a GGUF")
+        struct.unpack("<I", f.read(4))
+        _nt, nkv = struct.unpack("<QQ", f.read(16))
+
+        def rstr() -> str:
+            n = struct.unpack("<Q", f.read(8))[0]
+            return f.read(n).decode("utf-8", "replace")
+
+        def rval(t: int, keep: bool):
+            if t in fixed:
+                fmt = fixed[t]
+                return struct.unpack(fmt, f.read(struct.calcsize(fmt)))[0]
+            if t == 8:
+                n = struct.unpack("<Q", f.read(8))[0]
+                if keep:
+                    return f.read(n).decode("utf-8", "replace")
+                f.seek(n, 1)
+                return None
+            if t == 9:
+                et, n = struct.unpack("<IQ", f.read(12))
+                if et in fixed:
+                    sz = struct.calcsize(fixed[et])
+                    if keep and n <= 4096:
+                        return [struct.unpack(fixed[et], f.read(sz))[0] for _ in range(n)]
+                    f.seek(sz * n, 1)
+                    return None
+                return [rval(et, keep and n <= 4096) for _ in range(n)]
+            raise ValueError(f"bad GGUF kv type {t}")
+
+        for _ in range(nkv):
+            k = rstr()
+            t = struct.unpack("<I", f.read(4))[0]
+            keep = not wanted_prefixes or k.startswith(wanted_prefixes)
+            v = rval(t, keep and not k.startswith("tokenizer.ggml."))
+            if keep and v is not None:
+                out[k] = v
+    return out
+
+
+def _gguf_file(model: str) -> Path | None:
+    p = Path(model)
+    if p.is_file() and p.suffix == ".gguf":
+        return p
+    if p.is_dir():
+        c = sorted((f for f in p.glob("*.gguf") if not f.name.startswith("mmproj")),
+                   key=lambda f: f.stat().st_size, reverse=True)
+        return c[0] if c else None
+    return None
+
+
+@dataclass
+class LlamaGeometry:
+    kv_bytes_per_token_full: float  # KV bytes per token over full-attention layers
+    kv_bytes_per_token_swa: float   # same over sliding-window layers
+    swa_window: int                 # tokens a SWA layer keeps per sequence (0 = none)
+    rs_bytes_per_slot: float        # recurrent (SSM / linear-attention) state per sequence
+    n_attn: int
+    n_swa: int
+    n_recurrent: int
+    nextn: int
+    source: str
+
+    def slot_mib(self, slot_tokens: int) -> float:
+        swa_tok = min(slot_tokens, self.swa_window) if self.swa_window else slot_tokens
+        b = (slot_tokens * self.kv_bytes_per_token_full
+             + swa_tok * self.kv_bytes_per_token_swa + self.rs_bytes_per_slot)
+        return b / _MIB
+
+
+def llama_geometry(model: str, kv_dtype: str = "q8_0", rs_bytes: float = 2.0,
+                   log=_noop) -> LlamaGeometry | None:
+    """Memory geometry of a GGUF for llama.cpp / opencoti. None if unreadable."""
+    g = _gguf_file(model)
+    if g is None:
+        return None
+    try:
+        md = read_gguf_kv(str(g))
+        arch = md.get("general.architecture", "")
+        a = lambda k, d=None: md.get(f"{arch}.{k}", d)  # noqa: E731
+        n_block = int(a("block_count", 0))
+        nextn = int(a("nextn_predict_layers", 0) or 0)
+        n_main = n_block - nextn
+        if n_main <= 0:
+            return None
+        hkv = a("attention.head_count_kv", a("attention.head_count", 0))
+        hkv_l = list(hkv) if isinstance(hkv, list) else [int(hkv)] * n_block
+        kl, vl = int(a("attention.key_length", 0) or 0), int(a("attention.value_length", 0) or 0)
+        if not kl:
+            kl = vl = int(a("embedding_length", 0)) // max(1, int(a("attention.head_count", 1)))
+        kl_swa = int(a("attention.key_length_swa", kl) or kl)
+        vl_swa = int(a("attention.value_length_swa", vl) or vl)
+        interval = int(a("full_attention_interval", 0) or 0)
+        swa_win = int(a("attention.sliding_window", 0) or 0)
+        swa_pat = a("attention.sliding_window_pattern")
+        kvb = _KV_BYTES.get(kv_dtype, 2.0)
+        full = swa = 0.0
+        n_attn = n_swa = n_rec = 0
+        for i in range(n_block):
+            is_nextn = i >= n_main
+            h = int(hkv_l[i]) if i < len(hkv_l) else int(hkv_l[-1])
+            if interval and not is_nextn and (i + 1) % interval != 0:
+                n_rec += 1          # recurrent layer: no KV, state per sequence
+                continue
+            if h == 0:
+                n_rec += 1
+                continue
+            is_swa = bool(swa_win) and isinstance(swa_pat, list) and i < len(swa_pat) and bool(swa_pat[i])
+            if is_swa:
+                swa += h * (kl_swa + vl_swa) * kvb
+                n_swa += 1
+            else:
+                full += h * (kl + vl) * kvb
+                n_attn += 1
+        rs = 0.0
+        if n_rec:
+            d_state = int(a("ssm.state_size", 0) or 0)
+            d_inner = int(a("ssm.inner_size", 0) or 0)
+            n_group = int(a("ssm.group_count", 0) or 0)
+            d_conv = int(a("ssm.conv_kernel", 0) or 0)
+            if d_state and d_inner:
+                conv = max(0, d_conv - 1) * (d_inner + 2 * n_group * d_state) * rs_bytes
+                ssm = d_state * d_inner * rs_bytes
+                rs = n_rec * (conv + ssm)
+            else:
+                rs = n_rec * 4 * _MIB   # unknown recurrent layout: conservative
+        geo = LlamaGeometry(full, swa, swa_win, rs, n_attn, n_swa, n_rec, nextn, f"gguf:{g.name}")
+        log(f"gpu_planner: llama geometry {g.name} [{arch}]: attn {n_attn} + swa {n_swa} "
+            f"(window {swa_win}) + recurrent {n_rec} + nextn {nextn}; KV {full / 1024:.1f} KiB/token "
+            f"full, {swa / 1024:.1f} KiB/token swa ({kv_dtype}); state {rs / _MIB:.0f} MiB/slot")
+        return geo
+    except Exception as e:
+        log(f"gpu_planner: GGUF geometry read failed ({e}); legacy estimate")
+        return None
+
+
+def plan_llama_slots(*, free_mib: int, total_mib: int, model_mib: int,
+                     geo: LlamaGeometry, per_slot_tokens: int,
+                     requested_parallel: int | None, max_parallel: int,
+                     ctx_max: int, log=_noop) -> tuple[int, int]:
+    """(parallel, ctx) that FIT: every slot keeps per_slot_tokens, and
+    weights + KV arena + recurrent state + compute reserve <= free VRAM."""
+    reserve = (_LLAMA_COMPUTE_RESERVE_MIB + (_LLAMA_MTP_RESERVE_MIB if geo.nextn else 0)
+               + int(_LLAMA_SAFETY_FRAC * total_mib))
+    budget = free_mib - model_mib - reserve
+    slot = max(1.0, geo.slot_mib(per_slot_tokens))
+    fits = int(budget // slot) if budget > 0 else 0
+    by_ctx = max(1, ctx_max // max(1, per_slot_tokens))
+    if fits < 1:
+        log(f"gpu_planner: WARNING one slot of {per_slot_tokens} tokens needs {slot:.0f} MiB but only "
+            f"{budget} MiB is left after weights {model_mib} + reserve {reserve}; launching 1 slot "
+            "anyway (may OOM) — use a bigger GPU or a smaller per-slot budget")
+        return 1, per_slot_tokens
+    want = requested_parallel if requested_parallel and requested_parallel > 0 else fits
+    par = max(1, min(want, fits, max_parallel, by_ctx))
+    if requested_parallel and par < requested_parallel:
+        log(f"gpu_planner: parallel {requested_parallel} requested but only {par} slot(s) of "
+            f"{per_slot_tokens} tokens fit ({slot:.0f} MiB each, budget {budget} MiB) — clamped")
+    ctx = par * per_slot_tokens
+    log(f"gpu_planner: llama slots: {par} x {per_slot_tokens} tokens = ctx {ctx}; "
+        f"{slot:.0f} MiB/slot, weights {model_mib} + reserve {reserve} + slots {par * slot:.0f} "
+        f"= {model_mib + reserve + par * slot:.0f} of {free_mib} MiB free (fits {fits})")
+    return par, ctx
+
+
 # ── Selection + parallel/ctx planning ──────────────────────────────────────
 
 
@@ -536,7 +725,21 @@ def build_plan(*, model_dir: str, backend: str, quant: str = "auto",
     # Per-replica parallel from the COMBINED VRAM after weights (TP pools VRAM
     # across the fleet; min_free × tensor_parallel is the shared pool).
     free_after = max(0, min_free * tensor_parallel - need)
-    parallel, ctx = _par_ctx(requested_parallel, free_after, kv)
+    geo = llama_geometry(model_dir, kv_dtype, log=log) if backend == "llama" else None
+    if geo is not None:
+        # Per-slot need: the thinking budget + headroom, and never less than what the
+        # template's llama_ctx gives each of the slots it was written for (the hint, or
+        # max_parallel): lcb_v6_77q's -c 262144 means 8 x 32768, not one 256k arena.
+        ref_par = requested_parallel or max_parallel
+        per_slot = max(thinking_budget + content_headroom if thinking_budget else 0,
+                       requested_ctx // max(1, ref_par))
+        parallel, ctx = plan_llama_slots(
+            free_mib=min_free * tensor_parallel, total_mib=tightest.mem_total_mib * tensor_parallel,
+            model_mib=need, geo=geo, per_slot_tokens=per_slot,
+            requested_parallel=requested_parallel, max_parallel=max_parallel,
+            ctx_max=ctx_max, log=log)
+    else:
+        parallel, ctx = _par_ctx(requested_parallel, free_after, kv)
 
     return GpuPlan(gpu_ids=chosen, replicas=replicas, parallel=parallel, ctx=ctx,
                    tensor_parallel=tensor_parallel, gpu_mem_util=gpu_mem_util,
