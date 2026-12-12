@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""Patch the chat template of every published GGUF tier of an HF repo IN PLACE (header only) and republish.
+
+WHY
+---
+Qwen3.8-27B's chat template (inherited by Omnimerge-v6 / OmnimergeLoop-v6) defaults
+`reasoning_effort` to xhigh and then adds "Reasoning effort is set to xhigh. Please think
+carefully..." to the system turn whenever thinking is on. Owner 2026-12-12 (bm-923): the default
+must be medium. Measured on manic_miner: v6 thinks ~1.7x longer per request under the xhigh line.
+
+HOW (no copy, no requant)
+-------------------------
+A GGUF header is followed by zero padding up to `general.alignment` before the tensor data. When
+the edited template grows by no more than that padding, the header is rewritten in place and the
+data offset does not move: every tensor byte is untouched. A tier whose padding is too small is
+REFUSED (never shifted). Each edit is an exact string replacement that must match exactly once.
+
+Per tier: download (curl -4, single stream: hf_xet freezes on big files on bs2) -> sha256 of the
+download MUST equal the hub's LFS sha256 -> header rewrite -> re-parse: data offset, tensor table,
+every other KV byte-identical, template == expected -> new sha256 -> upload the tier + its .sha256
+sidecar (filename inside the sidecar kept as published) -> same bytes to every --mirror repo whose
+tier has the same ORIGINAL sha256 (OmnimergeLoop mirrors v6 byte for byte; Xet dedups the upload)
+-> delete local file -> marker. A re-run skips tiers with a marker (idempotent).
+
+  gguf_template_patch_republish.py --repo ManniX-ITA/Qwen3.8-27B-Omnimerge-v6-MTP-GGUF \\
+      --mirror ManniX-ITA/Qwen3.8-27B-OmnimergeLoop-v6-MTP-GGUF=Omnimerge-v6:OmnimergeLoop-v6 \\
+      --replace "reasoning_effort|default('xhigh')=>reasoning_effort|default('medium')" \\
+      --replace "xhigh (default), medium,=>xhigh, medium (default)," [--only Q4_K_M] [--dry-run]
+"""
+import argparse
+import hashlib
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import time
+
+WORK = os.environ.get("TPLPATCH_WORK", "/mnt/sdc/v6_tpl_medium")
+FLOOR_GB = float(os.environ.get("TPLPATCH_FLOOR_GB", "120"))
+KEY = "tokenizer.chat_template"
+
+
+def log(msg):
+    print("[tplpatch %s] %s" % (time.strftime("%T %Z"), msg), flush=True)
+
+
+def sha256_file(path, chunk=1 << 24):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(chunk), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+class Hdr:
+    """Byte-exact parse of a GGUF v2/v3 header: KV spans, tensor table, data offset."""
+
+    def __init__(self, path):
+        with open(path, "rb") as f:
+            self.raw = f.read(64 << 20)
+        b, o = self.raw, 0
+        if b[:4] != b"GGUF":
+            raise ValueError("not a GGUF")
+        self.version = struct.unpack_from("<I", b, 4)[0]
+        if self.version not in (2, 3):
+            raise ValueError("GGUF version %d" % self.version)
+        nt, nkv = struct.unpack_from("<QQ", b, 8)
+        o = 24
+        self.kv = {}  # key -> (start_of_kv, start_of_value, end_of_kv, type)
+        self.align = 32
+
+        def rstr(o):
+            n = struct.unpack_from("<Q", b, o)[0]
+            return b[o + 8:o + 8 + n], o + 8 + n
+
+        def skip(t, o):
+            fixed = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
+            if t in fixed:
+                return o + fixed[t]
+            if t == 8:
+                return rstr(o)[1]
+            if t == 9:
+                et, n = struct.unpack_from("<IQ", b, o)
+                o += 12
+                for _ in range(n):
+                    o = skip(et, o)
+                return o
+            raise ValueError("bad kv type %d" % t)
+
+        for _ in range(nkv):
+            s = o
+            k, o = rstr(o)
+            t = struct.unpack_from("<I", b, o)[0]
+            v = o + 4
+            o = skip(t, v)
+            self.kv[k.decode()] = (s, v, o, t)
+            if k == b"general.alignment":
+                self.align = struct.unpack_from("<I", b, v)[0]
+        self.kv_end = o
+        for _ in range(nt):
+            o = rstr(o)[1]
+            nd = struct.unpack_from("<I", b, o)[0]
+            o += 4 + 8 * nd + 4 + 8
+        self.end = o
+        self.data_off = (o + self.align - 1) // self.align * self.align
+        self.tensor_table = b[self.kv_end:self.end]
+        if self.end > len(b):
+            raise ValueError("header larger than read window")
+
+    def kv_bytes(self, key):
+        s, _, e, _ = self.kv[key]
+        return self.raw[s:e]
+
+    def template(self):
+        _, v, e, t = self.kv[KEY]
+        assert t == 8
+        return self.raw[v + 8:e]
+
+
+def patched_header(h, edits):
+    tpl = h.template().decode("utf-8")
+    for old, new in edits:
+        n = tpl.count(old)
+        if n != 1:
+            raise ValueError("edit %r matches %d times (need exactly 1)" % (old, n))
+        tpl = tpl.replace(old, new)
+    nb = tpl.encode("utf-8")
+    _, v, e, _ = h.kv[KEY]
+    body = h.raw[:v] + struct.pack("<Q", len(nb)) + nb + h.raw[e:h.end]
+    if len(body) > h.data_off:
+        raise ValueError("header grows past data offset (%d > %d): refuse to shift tensors"
+                         % (len(body), h.data_off))
+    return body + b"\0" * (h.data_off - len(body)), nb
+
+
+def verify(before, after_path, want_tpl):
+    a = Hdr(after_path)
+    if a.data_off != before.data_off:
+        return "data offset moved %d -> %d" % (before.data_off, a.data_off)
+    if a.tensor_table != before.tensor_table:
+        return "tensor table changed"
+    if set(a.kv) != set(before.kv):
+        return "kv key set changed"
+    for k in before.kv:
+        if k != KEY and a.kv_bytes(k) != before.kv_bytes(k):
+            return "kv %s changed" % k
+    if a.template() != want_tpl:
+        return "template != expected"
+    if a.raw[a.end:a.data_off].strip(b"\0"):
+        return "non-zero padding"
+    # Independent reader (llama.cpp's gguf-py) on the whole file: tensor count + every tensor in range.
+    from gguf import GGUFReader
+    r = GGUFReader(after_path)
+    if len(r.tensors) != struct.unpack_from("<Q", before.raw, 8)[0]:
+        return "gguf-py tensor count %d" % len(r.tensors)
+    fl = r.fields.get(KEY)
+    if fl is None or bytes(fl.parts[fl.data[0]]) != want_tpl:
+        return "gguf-py template mismatch"
+    return None
+
+
+def download(repo, fn, dst):
+    url = "https://huggingface.co/%s/resolve/main/%s" % (repo, fn)
+    tok = os.environ["HF_TOKEN"]
+    cmd = ["curl", "-4", "-sS", "-L", "--fail", "--retry", "5", "--retry-delay", "10",
+           "-C", "-", "-H", "Authorization: Bearer " + tok, "-o", dst, url]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=7200)
+    if r.returncode != 0:
+        raise RuntimeError("curl rc=%d %s" % (r.returncode, r.stderr.strip()[-200:]))
+
+
+def lfs_map(api, repo):
+    return {s.rfilename: (s.lfs.sha256 if s.lfs else None)
+            for s in api.model_info(repo, files_metadata=True).siblings}
+
+
+MAX_NEW_MB = float(os.environ.get("TPLPATCH_MAX_NEW_MB", "256"))
+UNITS = {"B": 1, "KB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12, "kB": 1e3}
+
+
+def new_data_bytes(out):
+    """Largest 'New Data Upload: <done>' figure hf_xet reported (bytes), or None if absent."""
+    import re
+    vals = []
+    for line in re.split(r"[\r\n]", out):
+        if "New Data Upload" in line:
+            vals += [float(n) * UNITS.get(u, 1) for n, u in re.findall(r"([0-9.]+)\s*([kKMGT]?B)\s*/", line)]
+    return max(vals) if vals else None
+
+
+def upload(repo, local, fn, side_text, msg, tries=3):
+    """Owner 2026-12-12: an upload may carry ONLY the metadata change. Goes through the hf CLI so
+    hf_xet's dedup report ('New Data Upload') is captured; above TPLPATCH_MAX_NEW_MB, or with no
+    report at all, the batch stops so nobody re-pushes a ladder by accident."""
+    stage = os.path.join(WORK, "stage", repo.replace("/", "_"))
+    shutil.rmtree(stage, ignore_errors=True)
+    os.makedirs(os.path.dirname(os.path.join(stage, fn)), exist_ok=True)
+    os.link(local, os.path.join(stage, fn))
+    open(os.path.join(stage, fn + ".sha256"), "w").write(side_text)
+    hf = os.path.join(os.path.dirname(sys.executable), "hf")
+    env = dict(os.environ, HF_HUB_DISABLE_PROGRESS_BARS="0", TQDM_MININTERVAL="5")
+    try:
+        for i in range(1, tries + 1):
+            r = subprocess.run([hf, "upload", repo, stage, ".", "--commit-message", msg],
+                               capture_output=True, text=True, timeout=7200, env=env)
+            out = (r.stdout or "") + (r.stderr or "")
+            if r.returncode == 0:
+                nb = new_data_bytes(out)
+                log("   %s:%s uploaded, new data %s" % (repo, fn, "unreported" if nb is None else "%.1f MB" % (nb / 1e6)))
+                return nb
+            log("   upload %s attempt %d rc=%d: %s" % (repo, i, r.returncode, out.strip()[-300:]))
+            if i < tries:
+                time.sleep(60 * i)
+        raise RuntimeError("upload failed after %d attempts" % tries)
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
+
+def check_new(nb, where):
+    if nb is None:
+        return "ABORT-UPLOADSIZE-UNREPORTED(%s): stop and check by hand" % where
+    if nb > MAX_NEW_MB * 1e6:
+        return "ABORT-UPLOADSIZE(%s sent %.0f MB > %.0f MB)" % (where, nb / 1e6, MAX_NEW_MB)
+    return None
+
+
+def sidecar(api, repo, fn, digest):
+    """Keep the filename the published sidecar names (Loop's sidecars name the v6 file)."""
+    from huggingface_hub import hf_hub_download
+    name = os.path.basename(fn)
+    try:
+        old = open(hf_hub_download(repo, fn + ".sha256", local_dir=os.path.join(WORK, "side", repo.replace("/", "_")))).read().split()
+        if len(old) >= 2:
+            name = old[1]
+    except Exception:
+        pass
+    return "%s  %s\n" % (digest, name)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--repo", required=True)
+    ap.add_argument("--mirror", action="append", default=[],
+                    help="REPO=FROM:TO -- also publish to REPO, tier name with FROM replaced by TO")
+    ap.add_argument("--replace", action="append", required=True, help="OLD=>NEW, exactly one match")
+    ap.add_argument("--only", default=None)
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--message", default="chat template: default reasoning_effort medium (was xhigh)")
+    a = ap.parse_args()
+    edits = [tuple(r.split("=>", 1)) for r in a.replace]
+    os.environ["HF_TOKEN"]  # fail loud if absent
+
+    from huggingface_hub import HfApi
+    api = HfApi()
+    os.makedirs(os.path.join(WORK, "done"), exist_ok=True)
+    src_lfs = lfs_map(api, a.repo)
+    mirrors = []
+    for m in a.mirror:
+        repo, rn = m.split("=", 1)
+        frm, to = rn.split(":", 1)
+        mirrors.append((repo, frm, to, lfs_map(api, repo)))
+    tiers = sorted(f for f in src_lfs if f.endswith(".gguf"))
+    if a.only:
+        want = set(a.only.split(","))
+        tiers = [t for t in tiers if t in want or any(t.endswith("-%s.gguf" % w) for w in want)]
+    log("repo=%s tiers=%d mirrors=%s edits=%s dry=%s" % (a.repo, len(tiers), [m[0] for m in mirrors], edits, a.dry_run))
+
+    summary, t0 = {}, time.time()
+    for i, fn in enumerate(tiers, 1):
+        st = process(api, a, fn, src_lfs[fn], mirrors, edits)
+        k = st.split("(")[0].split(":")[0]
+        summary[k] = summary.get(k, 0) + 1
+        log("[%2d/%d] %-50s -> %s" % (i, len(tiers), fn, st))
+        if st.startswith("ABORT"):
+            return 2
+    log("=== SUMMARY %dm === %s" % ((time.time() - t0) // 60, summary))
+    bad = sum(v for k, v in summary.items() if k.startswith("FAIL"))
+    log("TPLPATCH-COMPLETE failures=%d" % bad)
+    return 1 if bad else 0
+
+
+def process(api, a, fn, hub_sha, mirrors, edits):
+    marker = os.path.join(WORK, "done", fn.replace("/", "_") + ".done")
+    if os.path.exists(marker):
+        return "DONE-CACHED"
+    free = shutil.disk_usage(WORK).free / 1e9
+    if free < FLOOR_GB:
+        return "ABORT-DISKFLOOR(free %.0f GB < %.0f)" % (free, FLOOR_GB)
+    local = os.path.join(WORK, "dl", os.path.basename(fn))
+    os.makedirs(os.path.dirname(local), exist_ok=True)
+    try:
+        try:
+            download(a.repo, fn, local)
+        except Exception as e:
+            return "FAILDL: %s" % e
+        got = sha256_file(local)
+        if got != hub_sha:
+            return "FAILDL-sha(%s != hub %s)" % (got[:12], (hub_sha or "none")[:12])
+        try:
+            h = Hdr(local)
+        except Exception as e:
+            return "FAILPARSE: %s" % e
+        if KEY not in h.kv:
+            open(marker, "w").write("no-template %s\n" % got)
+            return "SKIP-NO-TEMPLATE"
+        try:
+            hdr, want_tpl = patched_header(h, edits)
+        except ValueError as e:
+            if all(new in h.template().decode() for _, new in edits) and not any(
+                    old in h.template().decode() for old, _ in edits):
+                open(marker, "w").write("already %s\n" % got)
+                return "ALREADY-OK"
+            return "FAILEDIT: %s" % e
+        if a.dry_run:
+            return "DRY(header %d -> %d bytes, data offset %d)" % (h.end, len(hdr.rstrip(b"\0")), h.data_off)
+        with open(local, "r+b") as f:
+            f.write(hdr)
+        bad = verify(h, local, want_tpl)
+        if bad:
+            return "FAILVERIFY: %s" % bad
+        new_sha = sha256_file(local)
+        nb = upload(a.repo, local, fn, sidecar(api, a.repo, fn, new_sha), a.message + " (%s)" % fn)
+        sizes = ["%s=%s" % (a.repo.split("/")[1], "?" if nb is None else "%.1fMB" % (nb / 1e6))]
+        stop = check_new(nb, a.repo)
+        if stop:
+            open(marker, "w").write("ok-src-only %s -> %s %s\n" % (got, new_sha, sizes))
+            return stop
+        done = [a.repo.split("/")[1]]
+        for repo, frm, to, lfs in mirrors:
+            mfn = fn.replace(frm, to)
+            if mfn not in lfs:
+                continue
+            if lfs[mfn] != hub_sha:
+                log("   mirror %s:%s sha differs from source (%s): NOT mirrored" % (repo, mfn, (lfs[mfn] or "none")[:12]))
+                continue
+            nb = upload(repo, local, mfn, sidecar(api, repo, mfn, new_sha), a.message + " (%s)" % mfn)
+            sizes.append("%s=%s" % (repo.split("/")[1], "?" if nb is None else "%.1fMB" % (nb / 1e6)))
+            stop = check_new(nb, repo)
+            if stop:
+                return stop
+            done.append(repo.split("/")[1])
+        open(marker, "w").write("ok %s -> %s %s\n" % (got, new_sha, sizes))
+        return "OK(%s -> %s, new data %s)" % (got[:8], new_sha[:8], " ".join(sizes))
+    finally:
+        if os.path.exists(local):
+            os.remove(local)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
