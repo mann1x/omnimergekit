@@ -33,6 +33,17 @@ export CUDA_VISIBLE_DEVICES=$GPU
 export HOME=$OMK_WS/home            # llamafile unpack dir per arm (never shared between the two servers)
 export MPE_MODE=native              # MultiPL-E scored with the pod's native toolchains (no docker on a pod)
 export HF_ALLOW_CODE_EVAL=1
+# Reasoning effort (owner 2026-12-12): the Qwen3.8 GGUF chat template (vendor, inherited by v6) defaults
+# reasoning_effort to xhigh and then injects "Reasoning effort is set to xhigh. Please think carefully..." into the
+# system turn whenever thinking is on. xollama's qwen3.8 renderer uses medium (no line). v6 thinks ~1.7x longer per
+# request under the xhigh line, Bonsai 2.5 does not. Served as a server default through opencoti's env
+# LLAMA_ARG_CHAT_TEMPLATE_KWARGS; reasoning-off benches (code) render no effort line either way.
+# OMK_REASONING_EFFORT=xhigh|medium|low, or "template" to leave the GGUF default untouched.
+OMK_REASONING_EFFORT=${OMK_REASONING_EFFORT:-medium}
+if [ "$OMK_REASONING_EFFORT" != template ]; then
+  export LLAMA_ARG_CHAT_TEMPLATE_KWARGS="{\"reasoning_effort\":\"$OMK_REASONING_EFFORT\"}"
+fi
+echo "run_arm_suite: reasoning_effort=$OMK_REASONING_EFFORT LLAMA_ARG_CHAT_TEMPLATE_KWARGS=${LLAMA_ARG_CHAT_TEMPLATE_KWARGS:-<unset>}"
 # Answer-only stops (owner 2026-12-12): needs the `answer-stop` lm-eval patch (pod_eval_bootstrap --patches
 # ...,answer-stop). Refuse to run without it: a silent fallback would put the stops back inside the thinking.
 export OMK_ANSWER_ONLY_STOP=${OMK_ANSWER_ONLY_STOP:-1}
