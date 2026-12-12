@@ -257,7 +257,7 @@ case "$DEPS" in
             log "   create $ENV_NAME (py3.11) for augment"
             conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/main 2>&1 | tail -1 || true
             conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/r    2>&1 | tail -1 || true
-            conda create -n "$ENV_NAME" python=3.11 -y 2>&1 | tail -3
+            conda create -p "$ENV_PFX" python=3.11 -y 2>&1 | tail -3
         fi
         "$ENV_PFX/bin/pip" install --quiet --upgrade pip
         "$ENV_PFX/bin/pip" install --quiet \
@@ -273,7 +273,7 @@ case "$DEPS" in
             log "   create $ENV_NAME (py3.11) for train"
             conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/main 2>&1 | tail -1 || true
             conda tos accept --override-channels --channel https://repo.anaconda.com/pkgs/r    2>&1 | tail -1 || true
-            conda create -n "$ENV_NAME" python=3.11 -y 2>&1 | tail -3
+            conda create -p "$ENV_PFX" python=3.11 -y 2>&1 | tail -3
         fi
         "$ENV_PFX/bin/pip" install --quiet --upgrade pip
         "$ENV_PFX/bin/pip" install --quiet torch --index-url https://download.pytorch.org/whl/cu128 2>&1 | tail -2
@@ -281,7 +281,7 @@ case "$DEPS" in
             'transformers==5.5.0' datasets bitsandbytes accelerate safetensors hf_transfer huggingface_hub gguf 2>&1 | tail -2
         ;;
     none)
-        [ -x "$ENV_PY" ] || { log "   create $ENV_NAME (py3.11)"; conda create -n "$ENV_NAME" python=3.11 -y 2>&1 | tail -3; }
+        [ -x "$ENV_PY" ] || { log "   create $ENV_NAME (py3.11)"; conda create -p "$ENV_PFX" python=3.11 -y 2>&1 | tail -3; }
         ;;
 esac
 

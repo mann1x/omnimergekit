@@ -29,6 +29,9 @@ _SCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PATCHES_DIR="$(cd "$_SCE_DIR/../patches" && pwd)"
 REPO_ROOT="$(cd "$_SCE_DIR/../.." && pwd)"
 CONDA_ENVS="${CONDA_ENVS:-/workspace/miniconda/envs}"
+# Envs are created BY PATH (conda create -p "$CONDA_ENVS/<name>"), never by name: a host ~/.condarc with its own
+# envs_dirs (vastai/base-image ships `envs_dirs: [/venv]`) sends `-n <name>` to /venv/<name>, and every
+# "$pfx/bin/pip" after it then fails with "No such file" (bootstrap exit 127, pod 65458383 2026-12-12).
 
 _sce_log() { echo "[$(date -Iseconds)] [envs] $*"; }
 
@@ -72,7 +75,7 @@ ensure_omk_env() {
     if [ ! -f "$pfx/bin/lm-eval" ]; then
         _sce_log "create $name env (requirements-based)"
         _sce_accept_tos
-        conda create -n "$name" python=3.11 -y 2>&1 | tail -3
+        conda create -p "$pfx" python=3.11 -y 2>&1 | tail -3
         "$pfx/bin/pip" install --quiet --upgrade pip wheel setuptools
         # causal-conv1d / flash-linear-attention are Qwen3.5/3.6 *merge-engine*
         # deps (SSM CUDA kernels) that build from source and BREAK pip metadata
@@ -105,7 +108,7 @@ ensure_modelopt_env() {
     if [ ! -f "$pfx/bin/python" ]; then
         _sce_log "create modelopt env (modelopt 0.43.0 / transformers 5.8.0 / torch cu128)"
         _sce_accept_tos
-        conda create -n modelopt python=3.11 -y 2>&1 | tail -3
+        conda create -p "$pfx" python=3.11 -y 2>&1 | tail -3
         "$pfx/bin/pip" install --quiet --upgrade pip wheel setuptools
         "$pfx/bin/pip" install --quiet --index-url https://download.pytorch.org/whl/cu128 'torch==2.10.0+cu128' 2>&1 | tail -2
         "$pfx/bin/pip" install --quiet \
@@ -125,7 +128,7 @@ ensure_vllm_env() {
     if [ ! -d "$pfx" ]; then
         _sce_log "create vllm env (vllm==$ver)"
         _sce_accept_tos
-        conda create -n vllm python=3.11 -y 2>&1 | tail -3
+        conda create -p "$pfx" python=3.11 -y 2>&1 | tail -3
         "$pfx/bin/pip" install --quiet --upgrade pip wheel setuptools
         "$pfx/bin/pip" install --quiet "vllm==$ver" 2>&1 | tail -5
     else
