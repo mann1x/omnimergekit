@@ -75,10 +75,13 @@ def blob_url(name, digest):
     return "%s/%s/blobs/%s" % (REG, name, digest)
 
 
-def layers(m):
+def layers(m, known_only=False):
     out = {}
     for la in m["layers"]:
-        out.setdefault(la["mediaType"].split(".")[-1], []).append(la["digest"])
+        k = la["mediaType"].split(".")[-1]
+        if known_only and k not in KNOWN:
+            continue   # xOllama keeps a local-only manifest-ref entry the registry does not store
+        out.setdefault(k, []).append(la["digest"])
     return out
 
 
@@ -200,6 +203,17 @@ def main():
         if not os.path.exists(oh):
             open(oh, "wb").write(http(blob_url(name, old), rng=(0, HEAD - 1)))
         o_end, o_off, o_tt, _ = head_layout(oh)
+        if gguf_has(oh, a.want, a.unwant):
+            # already republished (e.g. pushed by an earlier run whose read-back failed): mark, skip
+            for (nm, tg, _m, _c, _p) in p["tags"]:
+                mk = os.path.join(WORK, "done", "%s_%s.done" % (nm.replace("/", "_"), tg))
+                if not os.path.exists(mk):
+                    open(mk, "w").write("ok %s (live blob already has the new default)\n" % old)
+            p["src"] = ("live", old, None)
+            p["size"] = 0
+            p["layout"] = None
+            log("blob %s already has the new default: %d tags marked done" % (old[7:19], len(p["tags"])))
+            continue
         size = [la["size"] for la in p["tags"][0][2]["layers"] if la["digest"] == old][0]
         src = None
         # same weights already planned under another tag set (e.g. OmnimergeLoop = v6 + adapter):
@@ -235,6 +249,8 @@ def main():
     # 3. process one source at a time (sources shared by several old blobs are reused)
     by_src = {}
     for old, p in plan.items():
+        if p["src"][0] == "live":
+            continue
         by_src.setdefault(p["src"][:2], []).append(old)
     fails = 0
     for (kind, ref), olds in by_src.items():
@@ -338,7 +354,7 @@ def main():
                     time.sleep(30 * (i + 1))
                 live = manifest(name, tag)
                 lm = local_manifest(name, tag)
-                if r is None or r.returncode != 0 or lm is None or layers(live) != layers(lm):
+                if r is None or r.returncode != 0 or lm is None or layers(live, True) != layers(lm, True):
                     log("FAIL push/read-back %s:%s rc=%s" % (name, tag, None if r is None else r.returncode))
                     fails += 1
                     continue
