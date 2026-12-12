@@ -202,7 +202,15 @@ def main():
         o_end, o_off, o_tt, _ = head_layout(oh)
         size = [la["size"] for la in p["tags"][0][2]["layers"] if la["digest"] == old][0]
         src = None
-        for t in tiers:
+        # same weights already planned under another tag set (e.g. OmnimergeLoop = v6 + adapter):
+        # identical layout -> reuse that source, so Ollama dedupes the new blob and it uploads once
+        for old2, p2 in plan.items():
+            if old2 == old or "layout" not in p2 or p2["src"][0] != "blob" or p2["src"][1] != old2:
+                continue
+            if p2["layout"] == (o_off, o_tt, size) and sorted(set(tier_of(t[1]) for t in p2["tags"]) - {"latest"}) == tiers:
+                src = ("blob", old2, None)
+                break
+        for t in ([] if src else tiers):
             for fn in (a.hf_stem + "-" + t.upper() + ".gguf", a.hf_stem + "-" + t + ".gguf"):
                 if fn in hf and hf[fn].get("size") == size:
                     hh = os.path.join(WORK, "src", fn + ".head")
@@ -217,6 +225,7 @@ def main():
                 break
         p["src"] = src or ("blob", old, None)
         p["size"] = size
+        p["layout"] = (o_off, o_tt, size)
         log("blob %s (%5.1f GB) tiers %s tags %d -> source %s" % (old[7:19], size / 1e9, tiers, len(p["tags"]),
                                                                   p["src"][0] + ":" + p["src"][1][:60]))
     if a.dry_run:
