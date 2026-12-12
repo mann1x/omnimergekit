@@ -42,8 +42,11 @@ _sce_accept_tos() {
 }
 
 # apply_lmeval_patches <env_python> <patches_csv>
-# patches_csv ∈ {unbound, fix-a, thinking} (comma-separated; apply order matters —
-# `thinking` stacks on `fix-a`). No-op for unknown tokens.
+# patches_csv ∈ {unbound, fix-a, thinking, answer-stop} (comma-separated; apply order matters —
+# `thinking` stacks on `fix-a`; `answer-stop` goes after unbound + fix-a). No-op for unknown tokens.
+# answer-stop: lm-eval sends a task's `until` as the server `stop`, which a reasoning server also matches
+# INSIDE the thinking (ternary Qwen3.8 quotes "Problem:" there -> MATH-500 0 %, bm-905). With the patch
+# installed AND OMK_ANSWER_ONLY_STOP=1 the server gets no stop and only the answer is cut, client-side.
 apply_lmeval_patches() {
     local env_py="$1" csv="${2:-}"
     [ -n "$csv" ] || return 0
@@ -60,6 +63,8 @@ apply_lmeval_patches() {
             thinking)
                 # MUST run after fix-a: it stacks on Fix-A's `tmp[...] = text`.
                 "$env_py" "$PATCHES_DIR/patch_lmeval_thinking_table.py" "$lm_dir/models/openai_completions.py" ;;
+            answer-stop)
+                "$env_py" "$PATCHES_DIR/lm_eval_answer_only_stop.py" "$lm_dir" ;;
             *) _sce_log "unknown patch '$p' — skip" ;;
         esac
     done

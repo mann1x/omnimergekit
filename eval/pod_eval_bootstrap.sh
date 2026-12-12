@@ -76,7 +76,7 @@ Flags:
                             none        : ensure env exists, install nothing
   --lm-eval-extras CSV    lm-eval extras for eval-augment (default api,math,ifeval)
   --lm-eval-version VER   lm-eval pin for eval-augment (default 0.4.11)
-  --patches CSV           lm-eval patches: unbound,fix-a (default unbound; eval-* only)
+  --patches CSV           lm-eval patches: unbound,fix-a,answer-stop (default unbound; eval-* only)
   --vllm-env              also create the vllm conda env (delegates to env lib)
   --vllm-version VER      vllm pin (default 0.20.2)
   --modelopt-env          also create the modelopt conda env (delegates to env lib)
@@ -251,6 +251,7 @@ case "$DEPS" in
         ensure_omk_env "$ENV_NAME"
         # ensure_omk_env applies 'unbound'; add fix-a only if explicitly requested.
         case "$PATCHES" in *fix-a*) apply_lmeval_patches "$ENV_PY" "fix-a" ;; esac
+        case "$PATCHES" in *answer-stop*) apply_lmeval_patches "$ENV_PY" "answer-stop" ;; esac
         ;;
     eval-augment)
         if [ ! -x "$ENV_PY" ]; then
