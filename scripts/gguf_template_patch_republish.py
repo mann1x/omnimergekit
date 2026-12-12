@@ -303,9 +303,44 @@ def main():
     return 1 if bad else 0
 
 
+def mirror_only(api, a, fn, orig_sha, new_sha, mirrors, marker):
+    """Source already patched on the hub (an upload-size stop came between source and mirror):
+    fetch the PATCHED source tier, check it is exactly the bytes we published, push the mirrors."""
+    if a.dry_run:
+        return "DRY-MIRROR-ONLY"
+    local = os.path.join(WORK, "dl", os.path.basename(fn))
+    os.makedirs(os.path.dirname(local), exist_ok=True)
+    try:
+        download(a.repo, fn, local)
+        got = sha256_file(local)
+        if got != new_sha:
+            return "FAILDL-sha(patched source %s != recorded %s)" % (got[:12], new_sha[:12])
+        sizes = []
+        for repo, frm, to, lfs in mirrors:
+            mfn = fn.replace(frm, to)
+            if mfn not in lfs or lfs[mfn] == new_sha:
+                continue
+            if lfs[mfn] != orig_sha:
+                log("   mirror %s:%s sha differs from source (%s): NOT mirrored" % (repo, mfn, (lfs[mfn] or "none")[:12]))
+                continue
+            nb = upload(repo, local, mfn, sidecar(api, repo, mfn, new_sha), a.message + " (%s)" % mfn)
+            sizes.append("%s=%.1fMB" % (repo.split("/")[1], nb / 1e6))
+            stop = check_new(nb, repo)
+            if stop:
+                return stop
+        open(marker, "w").write("ok %s -> %s mirror-only %s\n" % (orig_sha, new_sha, sizes))
+        return "OK-MIRROR(%s)" % " ".join(sizes)
+    finally:
+        if os.path.exists(local):
+            os.remove(local)
+
+
 def process(api, a, fn, hub_sha, mirrors, edits):
     marker = os.path.join(WORK, "done", fn.replace("/", "_") + ".done")
     if os.path.exists(marker):
+        m = open(marker).read().split()
+        if m and m[0] == "ok-src-only" and mirrors:
+            return mirror_only(api, a, fn, m[1], m[3], mirrors, marker)
         return "DONE-CACHED"
     free = shutil.disk_usage(WORK).free / 1e9
     if free < FLOOR_GB:
