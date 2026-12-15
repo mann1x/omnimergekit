@@ -1,0 +1,438 @@
+#!/usr/bin/env python3
+"""Expert routing map of a Qwen4 MoE model from exact token sequences (the on-policy corpus).
+
+Input is TOKEN IDS, never text: the sequences the serving stack fed and produced (``seqs.<part>.jsonl`` from
+``omk_qad.ids_corpus`` / ``omk_qad.ids_trajectory``), so the map is taken in the regime the model is served in.
+Every sequence is forwarded whole (in chunks that carry the cache: n-gram context, linear-attention state,
+compressed keys), a hook on each layer's ``mlp.experts`` reads the router's top-k choice per position, and the
+counts are kept per (part|category, layer, token class, expert).
+
+Token class of a position = class of the token AT that position:
+  ctx       prompt / history / tool results (anything the model did not write in this request)
+  image     an image placeholder in the prompt
+  thinking  generated, inside <think> .. </think>
+  answer    generated, outside thinking and outside a tool call
+  tool      generated, <tool_call> .. </tool_call>
+  end       the generated end-of-turn token
+
+Rows:  {id, part, category, prompt_ids, gen_ids}            one request (replay parts)
+       {id, part, category, ids, spans: [[start, end], ..]}  one trajectory (agentic runs), spans = generated turns
+
+  python qwen4_expert_map.py --model DIR --part p1_train=seqs.p1_train.jsonl \
+      --part pimg_train=seqs.pimg_train.jsonl=prompts.image.train.jsonl --out DIR [--shard 0/2] [--probe 12]
+  python qwen4_expert_map.py --merge DIR_A DIR_B --out DIR
+
+Writes ``map.npz`` (tc, ws [key, layer, class, expert]; positions, nll per key and class) and ``map.json`` (keys,
+classes, per-key sequences, failures, arguments). Resumable: ``state.json`` holds the finished ids; create
+``<out>/drain`` to stop after the current sequence. A sequence that fails (e.g. out of memory) is listed, never
+dropped silently; the exit code is 3 when any failed.
+"""
+import argparse
+import base64
+import io
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+CLASSES = ["ctx", "image", "thinking", "answer", "tool", "end"]
+C = len(CLASSES)
+
+
+def classify(ids: list[int], spans: list[list[int]], a) -> list[int]:
+    """Class index of every position (see the module docstring)."""
+    cls = [1 if t == a.image_token else 0 for t in ids]
+    for s, e in spans:
+        state = 2 if s > 0 and ids[s - 1] == a.think_open else 3
+        for p in range(s, e):
+            t = ids[p]
+            if t == a.end:
+                cls[p] = 5
+            elif t == a.think_open:
+                state, cls[p] = 2, 2
+            elif t == a.think_close:
+                cls[p], state = 2, 3
+            elif t == a.call_open:
+                state, cls[p] = 4, 4
+            elif t == a.call_close:
+                cls[p], state = 4, 3
+            else:
+                cls[p] = state
+    return cls
+
+
+def row_ids(r: dict) -> tuple[list[int], list[list[int]]]:
+    """(ids, generated spans) of a row in either format."""
+    if "ids" in r:
+        return r["ids"], r["spans"]
+    p, g = r["prompt_ids"], r["gen_ids"]
+    return p + g, [[len(p), len(p) + len(g)]]
+
+
+def index_parts(parts: list[str]) -> list[dict]:
+    """One entry per row: part, key, id, token count, file and byte offset (rows are read again when forwarded)."""
+    out = []
+    for spec in parts:
+        name, path, *rest = spec.split("=")
+        with open(path, "rb") as f:
+            while True:
+                off = f.tell()
+                ln = f.readline()
+                if not ln:
+                    break
+                if not ln.strip():
+                    continue
+                r = json.loads(ln)
+                ids, _ = row_ids(r)
+                out.append({"part": name, "key": f"{name}|{r.get('category') or 'all'}", "id": f"{name}/{r['id']}",
+                            "rid": r["id"], "n": len(ids), "file": path, "off": off,
+                            "prompts": rest[0] if rest else None})
+    return out
+
+
+def load_row(e: dict) -> dict:
+    """The row of an index entry."""
+    with open(e["file"], "rb") as f:
+        f.seek(e["off"])
+        return json.loads(f.readline())
+
+
+class Images:
+    """Images of the image parts, by prompt row id (data URIs in the prompt file), preprocessed like the server."""
+
+    def __init__(self, model_dir: str):
+        """Load the model's image processor."""
+        from transformers import AutoImageProcessor
+
+        self.proc = AutoImageProcessor.from_pretrained(model_dir)
+        self.offsets: dict[str, dict] = {}
+
+    def _index(self, prompts: str) -> dict:
+        if prompts not in self.offsets:
+            idx = {}
+            with open(prompts, "rb") as f:
+                while True:
+                    off = f.tell()
+                    ln = f.readline()
+                    if not ln:
+                        break
+                    head = ln[:400].decode("utf-8", "replace")
+                    k = head.find('"id"')
+                    if k >= 0:
+                        idx[json.loads("{" + head[k:].split(",")[0] + "}")["id"]] = off
+            self.offsets[prompts] = idx
+        return self.offsets[prompts]
+
+    def get(self, prompts: str, rid) -> dict:
+        """pixel_values + image_grid_thw of the images of one prompt row, in message order."""
+        from PIL import Image
+
+        with open(prompts, "rb") as f:
+            f.seek(self._index(prompts)[rid])
+            row = json.loads(f.readline())
+        imgs = []
+        for m in row["body"]["messages"]:
+            if isinstance(m.get("content"), list):
+                for part in m["content"]:
+                    if part.get("type") == "image_url":
+                        url = part["image_url"]["url"]
+                        imgs.append(Image.open(io.BytesIO(base64.b64decode(url.split(",", 1)[1]))).convert("RGB"))
+        return self.proc(images=imgs, return_tensors="pt")
+
+
+class Acc:
+    """Per-sequence hook accumulators, on the model's device."""
+
+    def __init__(self, n_layers: int, n_experts: int, dev):
+        """Allocate the per-sequence counters."""
+        import torch
+
+        self.E, self.dev = n_experts, dev
+        self.tc = torch.zeros(n_layers, C * n_experts, dtype=torch.int64, device=dev)
+        self.ws = torch.zeros(n_layers, C * n_experts, dtype=torch.float64, device=dev)
+        self.cls = None
+
+    def hook(self, li: int):
+        """Forward hook of layer ``li``'s experts module: args = (hidden [n, D], top-k ids [n, k], weights [n, k])."""
+        import torch
+
+        def fn(_mod, args, _out):
+            idx, wt = args[1], args[2]
+            if idx.shape[0] != self.cls.shape[0]:
+                raise RuntimeError(f"layer {li}: router rows {idx.shape[0]} != positions {self.cls.shape[0]}")
+            flat = (self.cls.to(idx.device)[:, None] * self.E + idx).reshape(-1)
+            n = C * self.E
+            self.tc[li] += torch.bincount(flat, minlength=n).to(self.dev)
+            self.ws[li] += torch.bincount(flat, weights=wt.reshape(-1).double(), minlength=n).to(self.dev)
+
+        return fn
+
+    def zero(self):
+        """Reset for the next sequence."""
+        self.tc.zero_()
+        self.ws.zero_()
+
+
+def forward_seq(model, acc: Acc, ids: list[int], cls: list[int], img, chunk: int, a):
+    """Forward one sequence in chunks; returns (nll_sum[C], nll_n[C], top1[C]) of the generated tokens (by class)."""
+    import torch
+
+    dev = acc.dev
+    t_ids = torch.tensor(ids, dtype=torch.long, device=dev)
+    t_cls = torch.tensor(cls, dtype=torch.long, device=dev)
+    n = len(ids)
+    first = chunk
+    if img is not None:
+        pos = (t_ids == a.image_token).nonzero()
+        want = int(img["image_grid_thw"].prod(dim=1).sum()) // a.merge_area
+        if len(pos) != want:
+            raise RuntimeError(f"image tokens in the sequence {len(pos)} != features of the processor {want}")
+        first = max(chunk, int(pos[-1]) + 1)
+    nll = torch.zeros(C, dtype=torch.float64, device=dev)
+    cnt = torch.zeros(C, dtype=torch.int64, device=dev)
+    top = torch.zeros(C, dtype=torch.int64, device=dev)
+    cache, s = None, 0
+    while s < n:
+        e = min(n, s + (first if s == 0 else chunk))
+        acc.cls = t_cls[s:e]
+        kw = {}
+        if s == 0 and img is not None:
+            kw = {"pixel_values": img["pixel_values"].to(dev, model.dtype),
+                  "image_grid_thw": img["image_grid_thw"].to(dev),
+                  "mm_token_type_ids": (t_ids[s:e] == a.image_token).int()[None]}
+        out = model.model(input_ids=t_ids[s:e][None], cache=cache, use_cache=True, **kw)
+        cache = out.cache
+        h = out.last_hidden_state[0]
+        tgt_pos = torch.arange(s + 1, min(e + 1, n), device=dev)
+        sel = t_cls[tgt_pos] >= 2
+        if sel.any():
+            tp = tgt_pos[sel]
+            for k in range(0, len(tp), 1024):
+                q = tp[k:k + 1024]
+                logits = model.lm_head(h[q - 1 - s].to(model.lm_head.weight.device)).float()
+                tg = t_ids[q].to(logits.device)
+                loss = torch.nn.functional.cross_entropy(logits, tg, reduction="none").double().to(dev)
+                c = t_cls[q]
+                nll.index_add_(0, c, loss)
+                cnt.index_add_(0, c, torch.ones_like(c))
+                top.index_add_(0, c, (logits.argmax(-1) == tg).long().to(dev))
+                del logits
+        del out, h
+        s = e
+    del cache
+    return nll, cnt, top
+
+
+def load_model(a):
+    """The model on one GPU with the n-gram table left in host RAM; returns (model, layers, device)."""
+    import torch
+    from transformers import AutoModelForImageTextToText
+
+    t0 = time.time()
+    model = AutoModelForImageTextToText.from_pretrained(a.model, dtype=torch.bfloat16, device_map="auto",
+                                                        max_memory={0: a.gpu_mem, "cpu": a.cpu_mem})
+    model.eval()
+    where: dict[str, list] = {}
+    for name, p in model.named_parameters():
+        w = where.setdefault(str(p.device), [0, name])
+        w[0] += p.numel() * p.element_size()
+    print("QMAP_LOAD", f"{time.time() - t0:.0f}s",
+          {k: f"{v[0] / 2**30:.1f}GiB (e.g. {v[1]})" for k, v in where.items()}, flush=True)
+    off_gpu = [n for n, p in model.named_parameters() if p.device.type != "cuda" and "ngram_embedding" not in n]
+    if off_gpu:
+        raise SystemExit(f"QMAP_ABORT {len(off_gpu)} parameters besides the n-gram table are not on the GPU, e.g. "
+                         f"{off_gpu[:3]}: raise --gpu-mem or free the card")
+    layers = model.model.language_model.layers
+    return model, layers, next(layers[0].mlp.experts.parameters()).device
+
+
+def save(out: Path, keys: list[str], arrs: dict, state: dict, a, final: bool):
+    """Write map.npz + state.json (+ map.json when final), each by rename."""
+    state["serial"] += 1
+    tmp = out / "map.tmp.npz"
+    np.savez_compressed(tmp, serial=np.int64(state["serial"]), **{k: v.cpu().numpy() for k, v in arrs.items()})
+    os.replace(tmp, out / "map.npz")
+    (out / "state.tmp").write_text(json.dumps(state))
+    os.replace(out / "state.tmp", out / "state.json")
+    if final:
+        meta = {"keys": keys, "classes": CLASSES, "per_key": state["per_key"], "failed": state["failed"],
+                "done": len(state["done"]), "args": {k: v for k, v in vars(a).items()}, "serial": state["serial"]}
+        (out / "map.json").write_text(json.dumps(meta, indent=1))
+
+
+def merge(a) -> int:
+    """Sum shard maps (same keys order not required)."""
+    metas = [json.loads((Path(d) / "map.json").read_text()) for d in a.merge]
+    keys = sorted({k for m in metas for k in m["keys"]})
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    tot: dict[str, np.ndarray] = {}
+    per_key, failed, done = {}, [], 0
+    for d, m in zip(a.merge, metas, strict=True):
+        z = np.load(Path(d) / "map.npz")
+        ix = [keys.index(k) for k in m["keys"]]
+        for name in z.files:
+            if name == "serial":
+                continue
+            v = z[name]
+            t = tot.setdefault(name, np.zeros((len(keys), *v.shape[1:]), dtype=v.dtype))
+            t[ix] += v
+        for k, pk in m["per_key"].items():
+            cur = per_key.setdefault(k, {"seqs": 0, "tokens": 0})
+            cur["seqs"] += pk["seqs"]
+            cur["tokens"] += pk["tokens"]
+        failed += m["failed"]
+        done += m["done"]
+    np.savez_compressed(out / "map.npz", serial=np.int64(0), **tot)
+    (out / "map.json").write_text(json.dumps({"keys": keys, "classes": CLASSES, "per_key": per_key, "failed": failed,
+                                              "done": done, "merged_from": a.merge, "args": vars(a)}, indent=1))
+    print("QMAP_MERGED", len(keys), "keys", done, "sequences", len(failed), "failed")
+    return 0
+
+
+def main(argv=None) -> int:
+    """CLI entry point."""
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--model")
+    ap.add_argument("--part", action="append", default=[], metavar="NAME=SEQS[=PROMPTS]")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--merge", nargs="+")
+    ap.add_argument("--chunk", type=int, default=4096)
+    ap.add_argument("--shard", default="0/1")
+    ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--max-seq-tokens", type=int, default=0, help="0 = no cap; longer sequences are listed as failed")
+    ap.add_argument("--probe", type=int, default=0, help="forward N sequences spread over the lengths, write nothing")
+    ap.add_argument("--probe-full-max", type=int, default=6000)
+    ap.add_argument("--checkpoint-every", type=int, default=50)
+    ap.add_argument("--gpu-mem", default="90GiB")
+    ap.add_argument("--cpu-mem", default="120GiB")
+    ap.add_argument("--image-token", type=int, default=248056)
+    ap.add_argument("--merge-area", type=int, default=4)
+    ap.add_argument("--think-open", type=int, default=248068)
+    ap.add_argument("--think-close", type=int, default=248069)
+    ap.add_argument("--call-open", type=int, default=248058)
+    ap.add_argument("--call-close", type=int, default=248059)
+    ap.add_argument("--end", type=int, default=248046)
+    a = ap.parse_args(argv)
+    if a.merge:
+        return merge(a)
+    import torch
+
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    idx = index_parts(a.part)
+    idx.sort(key=lambda e: (-e["n"], e["id"]))
+    si, sn = (int(x) for x in a.shard.split("/"))
+    keys = sorted({e["key"] for e in idx})
+    todo = [e for k, e in enumerate(idx) if k % sn == si]
+    if a.limit:
+        todo = todo[:a.limit]
+    if a.probe:
+        step = max(1, len(todo) // a.probe)
+        todo = todo[::step][:a.probe]
+    print("QMAP_START", len(idx), "sequences", sum(e["n"] for e in idx), "tokens;", "this shard", len(todo),
+          sum(e["n"] for e in todo), "tokens;", len(keys), "keys", flush=True)
+
+    model, layers, dev = load_model(a)
+    cfg = model.config.text_config
+    n_layers, n_exp, topk = len(layers), cfg.num_experts, cfg.num_experts_per_tok
+    acc = Acc(n_layers, n_exp, dev)
+    for li, layer in enumerate(layers):
+        layer.mlp.experts.register_forward_hook(acc.hook(li))
+    images = Images(a.model) if any(e["prompts"] for e in todo) else None
+
+    arrs = {"tc": torch.zeros(len(keys), n_layers, C * n_exp, dtype=torch.int64, device=dev),
+            "ws": torch.zeros(len(keys), n_layers, C * n_exp, dtype=torch.float64, device=dev),
+            "pos": torch.zeros(len(keys), C, dtype=torch.int64, device=dev),
+            "nll": torch.zeros(len(keys), C, dtype=torch.float64, device=dev),
+            "nll_n": torch.zeros(len(keys), C, dtype=torch.int64, device=dev),
+            "top1": torch.zeros(len(keys), C, dtype=torch.int64, device=dev)}
+    state = {"serial": 0, "done": [], "failed": [], "per_key": {}, "keys": keys}
+    if not a.probe and (out / "state.json").is_file():
+        state = json.loads((out / "state.json").read_text())
+        z = np.load(out / "map.npz")
+        if int(z["serial"]) != state["serial"] or state["keys"] != keys:
+            raise SystemExit("QMAP_ABORT map.npz and state.json disagree (or the parts changed): start a new --out")
+        for k in arrs:
+            arrs[k] += torch.from_numpy(z[k]).to(dev)
+        print("QMAP_RESUME", len(state["done"]), "done", len(state["failed"]), "failed", flush=True)
+    done = set(state["done"]) | {f["id"] for f in state["failed"]}
+    t_run, tok_run, since = time.time(), 0, 0
+    tok_todo = sum(e["n"] for e in todo if e["id"] not in done)
+    with torch.inference_mode():
+        for e in todo:
+            if e["id"] in done:
+                continue
+            if (out / "drain").exists():
+                save(out, keys, arrs, state, a, False)
+                print("QMAP_DRAINED", len(state["done"]), "done", flush=True)
+                return 0
+            if a.max_seq_tokens and e["n"] > a.max_seq_tokens:
+                state["failed"].append({"id": e["id"], "n": e["n"], "why": "over --max-seq-tokens"})
+                continue
+            r = load_row(e)
+            ids, spans = row_ids(r)
+            cls = classify(ids, spans, a)
+            img = images.get(e["prompts"], e["rid"]) if e["prompts"] and a.image_token in ids else None
+            t0 = time.time()
+            torch.cuda.reset_peak_memory_stats(dev)
+            acc.zero()
+            try:
+                nll, cnt, top = forward_seq(model, acc, ids, cls, img, a.chunk, a)
+            except (torch.OutOfMemoryError, RuntimeError) as ex:
+                state["failed"].append({"id": e["id"], "n": e["n"], "why": f"{type(ex).__name__}: {str(ex)[:300]}"})
+                print("QMAP_SEQ_FAIL", e["id"], e["n"], state["failed"][-1]["why"][:200], flush=True)
+                torch.cuda.empty_cache()
+                continue
+            total = int(acc.tc.sum())
+            if total != e["n"] * topk * n_layers:
+                raise SystemExit(f"QMAP_ABORT {e['id']}: {total} selections != {e['n']} x {topk} x {n_layers}")
+            dt = time.time() - t0
+            if a.probe:
+                g = int(cnt.sum())
+                line = {"id": e["id"], "tokens": e["n"], "gen": g, "s": round(dt, 1), "tok_s": round(e["n"] / dt),
+                        "peak_gib": round(torch.cuda.max_memory_allocated(dev) / 2**30, 1),
+                        "gen_nll": round(float(nll.sum()) / max(1, g), 3), "top1": round(int(top.sum()) / max(1, g), 3)}
+                if e["n"] <= a.probe_full_max:
+                    acc.zero()
+                    forward_seq(model, acc, ids, cls, img, e["n"], a)
+                    ref = acc.tc.clone()
+                    acc.zero()
+                    forward_seq(model, acc, ids, cls, img, max(256, e["n"] // 5), a)
+                    line["chunked_vs_full_diff"] = round(float((acc.tc - ref).abs().sum()) / (2 * total), 6)
+                print("QMAP_PROBE", json.dumps(line), flush=True)
+                continue
+            k = keys.index(e["key"])
+            arrs["tc"][k] += acc.tc
+            arrs["ws"][k] += acc.ws
+            arrs["pos"][k] += torch.bincount(torch.tensor(cls, device=dev), minlength=C)
+            arrs["nll"][k] += nll
+            arrs["nll_n"][k] += cnt
+            arrs["top1"][k] += top
+            state["done"].append(e["id"])
+            pk = state["per_key"].setdefault(e["key"], {"seqs": 0, "tokens": 0})
+            pk["seqs"] += 1
+            pk["tokens"] += e["n"]
+            tok_run += e["n"]
+            since += 1
+            if since >= a.checkpoint_every:
+                save(out, keys, arrs, state, a, False)
+                since = 0
+                rate = tok_run / (time.time() - t_run)
+                left = tok_todo - tok_run
+                print("QMAP_PROGRESS", len(state["done"]), "/", len(todo), f"{rate:.0f} tok/s",
+                      f"left {left / max(1, rate) / 3600:.2f} h", "failed", len(state["failed"]), flush=True)
+    if a.probe:
+        print("QMAP_PROBE_DONE", flush=True)
+        return 0
+    save(out, keys, arrs, state, a, True)
+    print("QMAP_DONE", len(state["done"]), "sequences", tok_run, "tokens this run", len(state["failed"]), "failed",
+          flush=True)
+    return 3 if state["failed"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
