@@ -48,3 +48,28 @@ def test_index_and_merge(tmp_path):
     meta = json.loads((tmp_path / "m" / "map.json").read_text())
     assert meta["keys"] == ["a|x", "a|y"] and z["tc"][0, 0, 0] == 3 and z["tc"][1, 0, 0] == 2
     assert meta["per_key"]["a|x"] == {"seqs": 2, "tokens": 10}
+
+
+def test_export_groups_and_lift(tmp_path):
+    """Groups sum keys x classes; a lift divides shares; make_drop_map's input shape comes out."""
+    import qwen4_map_export as x
+
+    n_cls, n_exp = len(q.CLASSES), 4
+    tc = np.zeros((2, 1, n_cls, n_exp), dtype=np.int64)
+    tc[0, 0, 2] = [8, 0, 0, 0]  # key a|x, thinking: expert 0 only
+    tc[1, 0, 2] = [4, 4, 4, 4]  # key b|y, thinking: uniform
+    pos = np.zeros((2, n_cls), dtype=np.int64)
+    pos[:, 2] = 2
+    np.savez(tmp_path / "map.npz", serial=np.int64(1), tc=tc.reshape(2, 1, -1), ws=tc.reshape(2, 1, -1) * 0.5,
+             pos=pos)
+    (tmp_path / "map.json").write_text(json.dumps({"keys": ["a|x", "b|y"], "classes": q.CLASSES, "failed": [],
+                                                   "per_key": {"a|x": {"seqs": 1}, "b|y": {"seqs": 3}}}))
+    out = tmp_path / "c.json"
+    assert x.main(["--map", str(tmp_path), "--group", "t=^a\\|@thinking", "--group", "all=.@thinking+answer",
+                   "--lift", "t_lift=t/all", "-o", str(out)]) == 0
+    c = json.loads(out.read_text())
+    assert c["metadata"]["num_experts"] == 4 and c["metadata"]["groups"]["all"]["sequences"] == 4
+    assert [e["tc"] for e in c["categories"]["t"]["0"]] == [8, 0, 0, 0]
+    assert [e["tc"] for e in c["categories"]["all"]["0"]] == [12, 4, 4, 4]
+    lift = [e["tc"] for e in c["categories"]["t_lift"]["0"]]
+    assert lift[0] > 1.9 and lift[1] < 0.01
