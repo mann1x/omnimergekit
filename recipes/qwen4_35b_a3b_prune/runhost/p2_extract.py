@@ -46,7 +46,9 @@ def main() -> int:
         f = ln.split()
         if len(f) >= 5 and f[0] in ("EASY", "MEDIUM", "HARD"):
             cls[f[4]] = f[0]
-    runs = json.loads(amc("run", "ls", "-arm-name", a.arm, "-state", "finished", "-limit", "100000", "-json"))
+    runs = json.loads(amc("run", "ls", "-arm-name", a.arm, "-state", "finished", "-limit", "10000", "-json"))
+    if len(runs) >= 10000:
+        raise SystemExit("P2X_ABORT the run listing is at its limit of 10000: runs would be missed")
     verdicts = collections.Counter(r.get("verdict") or "none" for r in runs)
     ok = sorted((r for r in runs if r.get("verdict") == "PASS"), key=lambda r: r["id"])
     dst = os.path.join(a.out, "runs")
