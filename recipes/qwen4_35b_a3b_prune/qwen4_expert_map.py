@@ -304,7 +304,7 @@ def save(out: Path, keys: list[str], arrs: dict, state: dict, a, final: bool):
     os.replace(out / "state.tmp", out / "state.json")
     if final:
         meta = {"keys": keys, "classes": CLASSES, "per_key": state["per_key"], "failed": state["failed"],
-                "cut": state.get("cut", {}), "drop_map": state.get("drop_map"),
+                "cut": state.get("cut", {}), "drop_map": state.get("drop_map"), "patch": state.get("patch"),
                 "done": len(state["done"]), "args": {k: v for k, v in vars(a).items()}, "serial": state["serial"]}
         (out / "map.json").write_text(json.dumps(meta, indent=1))
 
@@ -366,6 +366,9 @@ def main(argv=None) -> int:
                                        "NLL and top-1 are then those of the pruned model)")
     ap.add_argument("--cuts", help="JSON {sequence id: generated tokens to keep} for turns that end in a degenerate "
                                    "loop (replay rows only); the loop itself is not forwarded")
+    ap.add_argument("--patch", metavar="FILE.py::SPEC",
+                    help="after loading (and after --drop-map), call apply(model, SPEC) of this file: a change of "
+                         "the weights to measure (e.g. ngram_table_quant.py::tern+had); recorded in the run's state")
     ap.add_argument("--extra-path", action="append", default=[],
                     help="directory put first on sys.path before the model code is imported (optional kernels, "
                          "e.g. flash-linear-attention, kept outside the serving environment)")
@@ -408,6 +411,19 @@ def main(argv=None) -> int:
         drop_info = {"path": a.drop_map, "sha256": hashlib.sha256(raw).hexdigest(), "dropped_min": min(counts),
                      "dropped_max": max(counts)}
         print("QMAP_DROP", drop_info, flush=True)
+    patch_info = None
+    if a.patch:
+        import importlib.util
+
+        pfile, _, pspec = a.patch.partition("::")
+        sp = importlib.util.spec_from_file_location("qmap_patch", pfile)
+        mod = importlib.util.module_from_spec(sp)
+        sp.loader.exec_module(mod)
+        with torch.no_grad():
+            patch_info = mod.apply(model, pspec)
+        patch_info["file"] = pfile
+        patch_info["file_sha256"] = hashlib.sha256(Path(pfile).read_bytes()).hexdigest()
+        print("QMAP_PATCH", json.dumps(patch_info)[:1500], flush=True)
     images = Images(a.model) if any(e["prompts"] for e in todo) else None
 
     arrs = {"tc": torch.zeros(len(keys), n_layers, C * n_exp, dtype=torch.int64, device=dev),
@@ -428,6 +444,9 @@ def main(argv=None) -> int:
     if state["done"] and (state.get("drop_map") or {}).get("sha256") != (drop_info or {}).get("sha256"):
         raise SystemExit("QMAP_ABORT this run dir was started with a different drop map (or none)")
     state["drop_map"] = drop_info
+    if state["done"] and (state.get("patch") or {}).get("spec") != (patch_info or {}).get("spec"):
+        raise SystemExit("QMAP_ABORT this run dir was started with a different --patch (or none)")
+    state["patch"] = patch_info
     done = set(state["done"]) | {f["id"] for f in state["failed"]}
     t_run, tok_run, since = time.time(), 0, 0
     probe_tc: dict[str, np.ndarray] = {}

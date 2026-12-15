@@ -21,6 +21,8 @@ X=(--extra-path "$ACCEL"); [ -n "${EXTRA:-}" ] && X+=(--extra-path "$EXTRA")
 [ -s "$CORPUS/map_cuts.json" ] && X+=(--cuts "$CORPUS/map_cuts.json")
 # DROPMAP=drop.json: map the PRUNED model (the router cannot select the dropped experts); use a MAP dir of its own
 [ -n "${DROPMAP:-}" ] && X+=(--drop-map "$DROPMAP")
+# PATCH=file.py::SPEC: a change of the weights to measure (ngram_table_quant.py); use a MAP dir of its own
+[ -n "${PATCH:-}" ] && X+=(--patch "$PATCH")
 export HF_HOME=/mnt/sdc/envs/hf_home TMPDIR=/mnt/sdc/envs/tmp XDG_CACHE_HOME=/mnt/sdc/envs/xdg_cache
 export CUDA_DEVICE_ORDER=PCI_BUS_ID PYTHONUNBUFFERED=1 TOKENIZERS_PARALLELISM=false
 mkdir -p "$MAP" "$TMPDIR" "$HF_HOME" "$XDG_CACHE_HOME"
