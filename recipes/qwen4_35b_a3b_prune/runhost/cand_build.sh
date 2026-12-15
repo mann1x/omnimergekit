@@ -1,5 +1,6 @@
 #!/bin/bash
-# bm-919: build the pruned HF checkpoint of one candidate drop map (CPU + disk, ~97 GB, ~2 min): slice routers + experts
+# bm-919: build the pruned HF checkpoint of one candidate drop map (CPU + disk): --link-unchanged symlinks the 10 stock
+# shards without expert / router tensors (36 GiB) and rewrites the other 23 (55 GiB instead of 85); slice routers + experts
 # (+ the MTP head, drop_map["mtp"]) with expert_drop_qwen35b.py, copy the tokenizer / encoding / processor files that
 # tool does not know for Qwen4, and check that the router rows of the kept experts equal the stock rows.
 #   cand_build.sh NAME        drop map $Q/dropmap_v1/NAME.json -> $Q/cand/NAME        lines CAND_BUILD_*
@@ -10,7 +11,7 @@ ts() { date -u +%FT%TZ; }; mkdir -p $C
 if [ ! -e $C/$n/BUILD_DONE ]; then
   free=$(df --output=avail -BG /mnt/sdc | tail -1 | tr -dc 0-9); [ "$free" -ge 200 ] || { echo "[$(ts)] CAND_BUILD_ABORT $n: only ${free}G free on /mnt/sdc"; exit 1; }
   echo "[$(ts)] CAND_BUILD_START $n map sha $(sha256sum $D/$n.json | cut -c1-16)"
-  nice taskset -c 24-31 $PY $ED --source-dir $M --drop-map $D/$n.json --output-dir $C/$n > $C/$n.build.log 2>&1 || { echo "[$(ts)] CAND_BUILD_FAIL $n $(tail -1 $C/$n.build.log | cut -c1-200)"; exit 1; }
+  nice taskset -c 24-31 $PY $ED --source-dir $M --drop-map $D/$n.json --output-dir $C/$n --link-unchanged > $C/$n.build.log 2>&1 || { echo "[$(ts)] CAND_BUILD_FAIL $n $(tail -1 $C/$n.build.log | cut -c1-200)"; exit 1; }
 fi
 for f in configuration.json encoding_qwen4.py processing_qwen4.py qwen4_detector.py tiktoken.model tokenization_qwen4.py LICENSE; do cp -n $M/$f $C/$n/ || exit 1; done
 [ -d $C/$n/tokenizer-compat ] || cp -r $M/tokenizer-compat $C/$n/ || exit 1

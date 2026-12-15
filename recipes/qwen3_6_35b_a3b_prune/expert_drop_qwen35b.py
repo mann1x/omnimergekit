@@ -50,6 +50,11 @@ def parse_args():
     ap.add_argument("--suffix", default="")
     ap.add_argument("--dry-run", action="store_true",
                     help="Validate slicing + report shapes/param counts; write nothing.")
+    ap.add_argument("--link-unchanged", action="store_true",
+                    help="Keep the source shard layout: a shard that holds no expert / router tensor is SYMLINKED to "
+                         "the source file, the others are rewritten under the same name. For throwaway candidates "
+                         "next to the source (Qwen4-35B: 36 of 106 GiB linked, 55 GiB written instead of 85). "
+                         "Never for a checkpoint that is uploaded or outlives the source directory.")
     return ap.parse_args()
 
 
@@ -198,6 +203,40 @@ def main():
         print("  DRY-RUN OK — no files written.")
         return
 
+    if args.link_unchanged:
+        import os
+        import struct
+        touched_rx = (RE_EXPERT, RE_GATE, RE_MTP_EXPERT, RE_MTP_GATE, RE_MTP_EXPERT_UNPACKED)
+        new_weight_map, total_size, n_sliced, n_dropped, n_linked = {}, 0, 0, 0, 0
+        for shard_name in tqdm(sorted(shard_keys), desc="Processing"):
+            keys = shard_keys[shard_name]; src = source_dir / shard_name; dst = output_dir / shard_name
+            if not any(rx.match(k) for rx in touched_rx for k in keys):
+                with open(src, "rb") as fh:   # tensor byte sizes from the safetensors header, no tensor is read
+                    hdr = json.loads(fh.read(struct.unpack("<Q", fh.read(8))[0]))
+                total_size += sum(v["data_offsets"][1] - v["data_offsets"][0] for k, v in hdr.items() if k != "__metadata__")
+                os.symlink(src, dst); n_linked += 1
+                for k in keys: new_weight_map[k] = shard_name
+                continue
+            sf = safe_open(str(src), framework="pt", device="cpu"); out = {}
+            for key in keys:
+                out_key, tensor, kind = slice_expert(key, sf.get_tensor(key))
+                if out_key is None:
+                    n_dropped += 1
+                    continue
+                if kind: n_sliced += 1
+                out[out_key] = tensor; total_size += tensor.numel() * tensor.element_size()
+                new_weight_map[out_key] = shard_name
+            save_file(out, str(dst), metadata={"format": "pt"})
+        print(f"  --link-unchanged: {n_linked} of {len(shard_keys)} shards are symlinks into {source_dir}")
+    else:
+        new_weight_map, total_size, n_sliced, n_dropped = _reshard(shard_keys, source_dir, output_dir, slice_expert)
+
+    with open(output_dir / "model.safetensors.index.json", "w") as f:
+        json.dump({"metadata": {"total_size": total_size}, "weight_map": new_weight_map}, f, indent=2)
+    _finish(args, config, source_dir, output_dir, target_experts, n_sliced, n_dropped, total_size)
+
+
+def _reshard(shard_keys, source_dir, output_dir, slice_expert):
     # real run: stream shards, slice, re-shard at 5GB
     new_weight_map, current_shard, current_size, shard_idx = {}, {}, 0, 1
     max_shard = int(5 * 1024**3); total_size = 0; n_sliced = 0; n_dropped = 0
@@ -227,9 +266,10 @@ def main():
         old.rename(new)
         for k, v in list(new_weight_map.items()):
             if v == f"model-{oi:05d}.safetensors": new_weight_map[k] = new.name
+    return new_weight_map, total_size, n_sliced, n_dropped
 
-    with open(output_dir / "model.safetensors.index.json", "w") as f:
-        json.dump({"metadata": {"total_size": total_size}, "weight_map": new_weight_map}, f, indent=2)
+
+def _finish(args, config, source_dir, output_dir, target_experts, n_sliced, n_dropped, total_size):
     new_config = json.loads(json.dumps(config))
     new_config["text_config"]["num_experts"] = target_experts
     with open(output_dir / "config.json", "w") as f:
