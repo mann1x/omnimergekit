@@ -12,6 +12,8 @@ Q=/mnt/sdc/ml/qwen4; CORPUS=${CORPUS:-$Q/corpus_v1}; MAP=${MAP:-$Q/map_v1}; PR=$
 HERE=$(dirname "$(readlink -f "$0")"); TOOL=$HERE/../qwen4_expert_map.py
 PY=/mnt/sdc/envs/vllm-qwen4/bin/python; MODEL=/mnt/sdc/ml/models/Qwen4-35B-A3B
 PARTS=${PARTS:-p1_train p3_train p3py_train pimg_train p2_train}
+# EXTRA=/mnt/sdc/envs/qwen4-map-extra adds optional kernels (flash-linear-attention) kept outside the serving venv
+X=(); [ -n "${EXTRA:-}" ] && X=(--extra-path "$EXTRA")
 export HF_HOME=/mnt/sdc/envs/hf_home TMPDIR=/mnt/sdc/envs/tmp XDG_CACHE_HOME=/mnt/sdc/envs/xdg_cache
 export CUDA_DEVICE_ORDER=PCI_BUS_ID PYTHONUNBUFFERED=1 TOKENIZERS_PARALLELISM=false
 mkdir -p "$MAP" "$TMPDIR" "$HF_HOME" "$XDG_CACHE_HOME"
@@ -26,13 +28,13 @@ case ${1:-status} in
 probe)
   g=${2:?gpu}; n=${3:-12}
   CUDA_VISIBLE_DEVICES=$g nice taskset -c 16-23 "$PY" -I "$TOOL" --model $MODEL "${args[@]}" --out "$MAP/probe" \
-    --probe "$n" ${CHUNK:+--chunk $CHUNK} 2>&1 | grep -a -E "^QMAP|Error|error|Traceback|  File" | tee -a "$MAP/probe.log";;
+    --probe "$n" ${CHUNK:+--chunk $CHUNK} "${X[@]}" 2>&1 | grep -a -E "^QMAP|Error|error|Traceback|  File" | tee -a "$MAP/probe.log";;
 start)
   g=${2:?gpu}; sh=${3:?shard i/n}; d=$MAP/shard_${sh%%/*}; mkdir -p "$d"
   alive "$d/pid" && { say "QMAP shard $sh already running (pid $(cat "$d/pid"))"; exit 0; }
   rm -f "$d/drain"
   ( CUDA_VISIBLE_DEVICES=$g setsid nohup nice taskset -c 16-23 "$PY" -I "$TOOL" --model $MODEL "${args[@]}" \
-      --out "$d" --shard "$sh" ${CHUNK:+--chunk $CHUNK} < /dev/null >> "$d/run.log" 2>&1 &
+      --out "$d" --shard "$sh" ${CHUNK:+--chunk $CHUNK} "${X[@]}" < /dev/null >> "$d/run.log" 2>&1 &
     echo $! > "$d/pid" )
   sleep 2; say "QMAP_LAUNCH shard $sh gpu $g pid $(cat "$d/pid") parts: $PARTS";;
 drain)

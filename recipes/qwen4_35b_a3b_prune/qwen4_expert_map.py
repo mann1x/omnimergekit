@@ -239,6 +239,9 @@ def load_model(a):
     for name, p in model.named_parameters():
         w = where.setdefault(str(p.device), [0, name])
         w[0] += p.numel() * p.element_size()
+    import importlib.util
+
+    print("QMAP_KERNELS", {k: importlib.util.find_spec(k) is not None for k in ("fla", "causal_conv1d")}, flush=True)
     print("QMAP_LOAD", f"{time.time() - t0:.0f}s",
           {k: f"{v[0] / 2**30:.1f}GiB (e.g. {v[1]})" for k, v in where.items()}, flush=True)
     off_gpu = [n for n, p in model.named_parameters() if p.device.type != "cuda" and "ngram_embedding" not in n]
@@ -316,9 +319,14 @@ def main(argv=None) -> int:
     ap.add_argument("--call-open", type=int, default=248058)
     ap.add_argument("--call-close", type=int, default=248059)
     ap.add_argument("--end", type=int, default=248046)
+    ap.add_argument("--extra-path", action="append", default=[],
+                    help="directory put first on sys.path before the model code is imported (optional kernels, "
+                         "e.g. flash-linear-attention, kept outside the serving environment)")
     a = ap.parse_args(argv)
     if a.merge:
         return merge(a)
+    for extra in a.extra_path:
+        sys.path.insert(0, extra)
     import torch
 
     out = Path(a.out)
