@@ -15,7 +15,7 @@ lanes = os.environ.get("LANES", "lane-1 lane-2 lane-3 lane-4 lane-5 lane-6 lane-
 LL = collections.Counter({l: 0 for l in lanes})   # our queued+running runs per lane: run start pins the lane at queue time
 for r in runs:
     t = r["task"]; N[t] += 1
-    if r.get("state") in ("queued", "running"):
+    if r.get("state") in ("queued", "running", "held"):   # held = endpoint or lane paused: still active, never re-queued
         A[t] += 1
         if r.get("lane") in LL: LL[r["lane"]] += 1
     elif r.get("verdict") in ("PASS", "FAIL", "TIMEOUT"):
