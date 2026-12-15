@@ -9,6 +9,9 @@
 # Sampler = the model card's thinking-mode recommendation, every value explicit (overrides the v6 sampler in the prompt
 # rows). reasoning_effort / preserve_thinking = the model's defaults (high / on). No MTP speculation, default KV dtype:
 # the corpus is the plain BF16 teacher's.
+# Every response carries the server's exact token ids (return_token_ids: prompt_token_ids + choices[].token_ids): vLLM
+# serves Qwen4 with tokenizer_mode=qwen4 (the reference chat encoding, NOT the Jinja compat template, whose ids can
+# differ), so maps and windows are built from the ids the model saw and wrote, never from a re-render.
 # Drain / resume (ctl.sh beside this file):
 #   ctl.sh drain   generators finish their in-flight requests and exit, then this chain stops both servers (CO_DRAINED)
 #   ctl.sh stop    immediate: the whole process group is killed (in-flight requests are re-asked on resume)
@@ -23,7 +26,7 @@ P=/mnt/sdc/omk-model-optimizer/runs/v6_onpolicy; OMK=${OMK:-/mnt/sdc/omk-model-o
 VLLM=${VLLM:-/mnt/sdc/envs/vllm-qwen4/bin/vllm}; PY=/srv/ml/envs/envs/omk-modelopt/bin/python
 SAMPLER='{"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0, "presence_penalty": 0.0, "repetition_penalty": 1.0}'
 export XDG_CACHE_HOME=/mnt/sdc/envs/.cache TMPDIR=/mnt/sdc/envs/.tmp HF_HUB_OFFLINE=1 VLLM_ENGINE_READY_TIMEOUT_S=3600
-export CUDA_DEVICE_ORDER=PCI_BUS_ID
+export CUDA_DEVICE_ORDER=PCI_BUS_ID FLASHINFER_WORKSPACE_BASE=/mnt/sdc/envs/flashinfer_home   # JIT kernel cache off the root fs
 ts(){ date -u +%FT%TZ; }; say(){ echo "[$(ts)] $*" >> $L; }
 [ "$(ps -o pgid= -p $$ | tr -d ' ')" = "$$" ] || { say "CO_ABORT not a process-group leader (launch with setsid)"; exit 2; }
 if [ -s $O/p1p3.pid ] && kill -0 "$(cat $O/p1p3.pid)" 2>/dev/null && [ "$(cat $O/p1p3.pid)" != "$$" ]; then say "CO_ABORT already running (pid $(cat $O/p1p3.pid))"; exit 2; fi
@@ -53,7 +56,7 @@ for g in 0 1; do
 done
 gen(){  # $1 tag $2 prompts $3 parallel [$4 limit]
   ( cd $OMK && taskset -c 16-23 $PY -m omk_qad.replay generate --prompts $2 --url $URLS --model $NAME --out $O/cap_$1 \
-      --max-tokens 24576 --parallel $3 --sampler-override "$SAMPLER" ${4:+--limit $4} ) >> $O/gen_$1.log 2>&1
+      --max-tokens 24576 --parallel $3 --sampler-override "$SAMPLER" --extra-body '{"return_token_ids": true}' ${4:+--limit $4} ) >> $O/gen_$1.log 2>&1
   say "CO_GEN_EXIT $1 rc=$? $(tail -1 $O/gen_$1.log | cut -c1-200)"; }
 # Smoke first (once): 12 eval prompts of each part, then an automatic check; the bulk starts only after $O/smoke.ok exists
 # (written by smoke_check.py on PASS, or by hand after a look). The servers stay up meanwhile (at most 45 min).
