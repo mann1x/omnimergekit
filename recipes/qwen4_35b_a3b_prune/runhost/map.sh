@@ -19,6 +19,8 @@ ACCEL=${ACCEL:-/mnt/sdc/envs/qwen4-map-accel}
 X=(--extra-path "$ACCEL"); [ -n "${EXTRA:-}" ] && X+=(--extra-path "$EXTRA")
 # turns that end in a degenerate loop are forwarded only up to the loop (written by loop_cuts.py)
 [ -s "$CORPUS/map_cuts.json" ] && X+=(--cuts "$CORPUS/map_cuts.json")
+# DROPMAP=drop.json: map the PRUNED model (the router cannot select the dropped experts); use a MAP dir of its own
+[ -n "${DROPMAP:-}" ] && X+=(--drop-map "$DROPMAP")
 export HF_HOME=/mnt/sdc/envs/hf_home TMPDIR=/mnt/sdc/envs/tmp XDG_CACHE_HOME=/mnt/sdc/envs/xdg_cache
 export CUDA_DEVICE_ORDER=PCI_BUS_ID PYTHONUNBUFFERED=1 TOKENIZERS_PARALLELISM=false
 mkdir -p "$MAP" "$TMPDIR" "$HF_HOME" "$XDG_CACHE_HOME"

@@ -28,6 +28,7 @@ classes, per-key sequences, failures, arguments). Resumable: ``state.json`` hold
 dropped silently; the exit code is 3 when any failed.
 """
 import argparse
+import hashlib
 import base64
 import io
 import json
@@ -226,6 +227,37 @@ def forward_seq(model, acc: Acc, ids: list[int], cls: list[int], img, chunk: int
     return nll, cnt, top
 
 
+def apply_drop_map(layers, drop: dict, n_exp: int, dev) -> list[int]:
+    """Make the router unable to select the experts a drop map removes; returns the dropped count per layer.
+
+    This is the pruned model without building it: with the dropped logits at -inf the softmax runs over the kept
+    experts only, exactly as it does once their router rows and expert slices are gone (tiny_model_check.py compares
+    the masked model with a physically sliced one). The MTP head is not part of this forward.
+    """
+    import torch
+    import torch.nn.functional as F  # noqa: N812
+
+    counts = []
+    for li, layer in enumerate(layers):
+        ids = sorted({int(x) for x in drop[str(li)]})
+        mask = torch.zeros(n_exp, dtype=torch.bool, device=dev)
+        mask[ids] = True
+        gate = layer.mlp.gate
+
+        def fwd(hidden_states, gate=gate, mask=mask):
+            hidden_states = hidden_states.reshape(-1, gate.hidden_dim)
+            logits = F.linear(hidden_states, gate.weight).masked_fill(mask, float("-inf"))
+            probs = F.softmax(logits, dtype=torch.float, dim=-1)
+            top, idx = torch.topk(probs, gate.top_k, dim=-1)
+            if gate.norm_topk_prob:
+                top = top / top.sum(dim=-1, keepdim=True)
+            return logits, top.to(logits.dtype), idx
+
+        gate.forward = fwd
+        counts.append(len(ids))
+    return counts
+
+
 def load_model(a):
     """The model on one GPU with the n-gram table left in host RAM; returns (model, layers, device)."""
     import torch
@@ -272,7 +304,7 @@ def save(out: Path, keys: list[str], arrs: dict, state: dict, a, final: bool):
     os.replace(out / "state.tmp", out / "state.json")
     if final:
         meta = {"keys": keys, "classes": CLASSES, "per_key": state["per_key"], "failed": state["failed"],
-                "cut": state.get("cut", {}),
+                "cut": state.get("cut", {}), "drop_map": state.get("drop_map"),
                 "done": len(state["done"]), "args": {k: v for k, v in vars(a).items()}, "serial": state["serial"]}
         (out / "map.json").write_text(json.dumps(meta, indent=1))
 
@@ -330,6 +362,8 @@ def main(argv=None) -> int:
     ap.add_argument("--call-open", type=int, default=248058)
     ap.add_argument("--call-close", type=int, default=248059)
     ap.add_argument("--end", type=int, default=248046)
+    ap.add_argument("--drop-map", help="evaluate a PRUNED model: mask the experts this drop map removes (routing, "
+                                       "NLL and top-1 are then those of the pruned model)")
     ap.add_argument("--cuts", help="JSON {sequence id: generated tokens to keep} for turns that end in a degenerate "
                                    "loop (replay rows only); the loop itself is not forwarded")
     ap.add_argument("--extra-path", action="append", default=[],
@@ -367,6 +401,13 @@ def main(argv=None) -> int:
     acc = Acc(n_layers, n_exp, dev)
     for li, layer in enumerate(layers):
         layer.mlp.experts.register_forward_hook(acc.hook(li))
+    drop_info = None
+    if a.drop_map:
+        raw = Path(a.drop_map).read_bytes()
+        counts = apply_drop_map(layers, json.loads(raw), n_exp, dev)
+        drop_info = {"path": a.drop_map, "sha256": hashlib.sha256(raw).hexdigest(), "dropped_min": min(counts),
+                     "dropped_max": max(counts)}
+        print("QMAP_DROP", drop_info, flush=True)
     images = Images(a.model) if any(e["prompts"] for e in todo) else None
 
     arrs = {"tc": torch.zeros(len(keys), n_layers, C * n_exp, dtype=torch.int64, device=dev),
@@ -384,6 +425,9 @@ def main(argv=None) -> int:
         for k in arrs:
             arrs[k] += torch.from_numpy(z[k]).to(dev)
         print("QMAP_RESUME", len(state["done"]), "done", len(state["failed"]), "failed", flush=True)
+    if state["done"] and (state.get("drop_map") or {}).get("sha256") != (drop_info or {}).get("sha256"):
+        raise SystemExit("QMAP_ABORT this run dir was started with a different drop map (or none)")
+    state["drop_map"] = drop_info
     done = set(state["done"]) | {f["id"] for f in state["failed"]}
     t_run, tok_run, since = time.time(), 0, 0
     probe_tc: dict[str, np.ndarray] = {}

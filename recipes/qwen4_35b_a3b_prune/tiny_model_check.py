@@ -89,6 +89,35 @@ def main(argv=None) -> int:
             print("TINY_CHECK", name, "tokens", len(ids), "selections", total, "expected", want,
                   "moved selections vs whole", diffs, "nll", {k2: round(v[1], 4) for k2, v in res.items()},
                   "per class", dict(zip(q.CLASSES, per_cls, strict=True)), "OK" if good else "FAIL")
+    # A drop map applied as a router mask must be the pruned model: compare with a physically sliced copy.
+    drop = {str(li): sorted(torch.randperm(n_exp, generator=g)[:2].tolist()) for li in range(len(layers))}
+    raw2 = json.loads(Path(a.config).read_text())
+    raw2["text_config"].update({**TOY_TEXT, "num_experts": n_exp - 2})
+    raw2["vision_config"].update(TOY_VISION)
+    small = AutoModelForImageTextToText.from_config(AutoConfig.for_model(raw2.pop("model_type"), **raw2)).eval()
+    sd = model.state_dict()
+    for name, v in list(sd.items()):
+        parts = name.split(".")
+        if ".mlp.gate." in name or ".mlp.experts." in name:
+            li = parts[parts.index("layers") + 1]
+            keep = [e for e in range(n_exp) if e not in drop[li]]
+            if v.shape[0] == n_exp:
+                sd[name] = v[keep]
+    small.load_state_dict(sd)
+    q.apply_drop_map(layers, drop, n_exp, torch.device("cpu"))
+    acc.zero()
+    with torch.inference_mode():
+        ids = torch.randint(1000, 200000, (1, 300), generator=g)
+        acc.cls = torch.zeros(300, dtype=torch.long)
+        h_mask = model.model(input_ids=ids).last_hidden_state
+        on_dropped = sum(int(acc.tc.view(len(layers), q.C, n_exp)[li][:, drop[str(li)]].sum())
+                         for li in range(len(layers)))
+        h_small = small.model(input_ids=ids).last_hidden_state
+    err = float((h_mask - h_small).abs().max())
+    good = on_dropped == 0 and err < 1e-4
+    ok &= good
+    print("TINY_CHECK drop_mask_equals_sliced_model", "selections on dropped experts", on_dropped,
+          "max |hidden difference|", f"{err:.2e}", "OK" if good else "FAIL")
     print("TINY_RESULT", "PASS" if ok else "FAIL")
     return 0 if ok else 1
 
