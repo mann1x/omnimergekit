@@ -73,3 +73,13 @@ def test_export_groups_and_lift(tmp_path):
     assert [e["tc"] for e in c["categories"]["all"]["0"]] == [12, 4, 4, 4]
     lift = [e["tc"] for e in c["categories"]["t_lift"]["0"]]
     assert lift[0] > 1.9 and lift[1] < 0.01
+
+
+def test_image_score_found_rule():
+    """Whole-word match, the 5 % numeric rule, and no match inside another word."""
+    import image_score as s
+
+    assert s.found(["Charles D. Nesbit"], "The remarks were made by **Charles D. Nesbit**, chairman.")
+    assert s.found(["1.49"], "The ratio is about 1.5.") and not s.found(["1.49"], "The ratio is 2.5.")
+    assert s.found(["Yes"], "Yes, the difference is greater.") and not s.found(["no"], "Nothing is known.")
+    assert not s.found(["veggie"], "It says vegetables.")
