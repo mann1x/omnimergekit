@@ -71,10 +71,12 @@ def main(argv=None) -> int:
         k["answered"] += 1
         k["answer_chars"] += len(ans)
         if r["kind"] in SCORED:
-            try:
-                refs = ast.literal_eval(r["answer"])
-            except (ValueError, SyntaxError):
-                refs = [r["answer"]]
+            refs = r["answer"]
+            if isinstance(refs, str):
+                try:
+                    refs = ast.literal_eval(refs)
+                except (ValueError, SyntaxError):
+                    pass
             refs = refs if isinstance(refs, list) else [refs]
             if found([str(x) for x in refs], ans):
                 k["found"] += 1
