@@ -13,6 +13,7 @@ case "${1:-status}" in
     [ "$(ps -o pgid= -p "$pid" | tr -d ' ')" = "$pid" ] || { echo "pid $pid is not its group leader: not killing"; exit 1; }
     touch $O/drain; kill -TERM -- -"$pid" && echo "STOPPED group $pid (in-flight requests are re-asked on resume)";;
   resume) alive && { echo "already running (pid $pid)"; exit 0; }
+    mkdir -p $O
     ( setsid nohup bash $HERE/onpolicy_p1p3.sh > $O/p1p3.nohup 2>&1 < /dev/null & ) > /dev/null 2>&1; echo "RESUMED (log $L)";;
   status) alive && echo "RUNNING pid $pid" || echo "NOT RUNNING"; tail -4 $L 2>/dev/null
     for c in $O/cap_*.state.json; do [ -e "$c" ] && python3 -c "
