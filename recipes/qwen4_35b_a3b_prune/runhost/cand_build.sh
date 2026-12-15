@@ -7,9 +7,17 @@
 set -u; n=${1:?candidate}; Q=/mnt/sdc/ml/qwen4; C=$Q/cand; D=$Q/dropmap_v1; M=/mnt/sdc/ml/models/Qwen4-35B-A3B
 PY=/srv/ml/envs/envs/omk-qwen4/bin/python; ED=$Q/repo/recipes/qwen3_6_35b_a3b_prune/expert_drop_qwen35b.py
 ts() { date -u +%FT%TZ; }; mkdir -p $C
+# one build per candidate at a time: a pre-build started by canary_chain.sh and the build in front of the server
+# start may meet; the second waits on the lock and then finds BUILD_DONE
+exec 9> $C/$n.lock; flock 9
 [ -e $C/$n/BUILD_DONE ] && [ -e $C/$n/tiktoken.model ] && { echo "[$(ts)] CAND_BUILD_SKIP $n"; exit 0; }
 if [ ! -e $C/$n/BUILD_DONE ]; then
-  free=$(df --output=avail -BG /mnt/sdc | tail -1 | tr -dc 0-9); [ "$free" -ge 200 ] || { echo "[$(ts)] CAND_BUILD_ABORT $n: only ${free}G free on /mnt/sdc"; exit 1; }
+  # space: PREWARM=1 (pre-build of the NEXT candidate) gives up when a third checkpoint would not leave 200G free;
+  # the build in front of a server start waits for the previous candidate's shards to be removed instead
+  need=${MIN_FREE_G:-120}; [ "${PREWARM:-0}" = 1 ] && need=200
+  for i in $(seq 1 180); do free=$(df --output=avail -BG /mnt/sdc | tail -1 | tr -dc 0-9); [ "$free" -ge "$need" ] && break
+    [ "${PREWARM:-0}" = 1 ] && { echo "[$(ts)] CAND_BUILD_PREWARM_SKIP $n: ${free}G free"; exit 0; }; sleep 10; done
+  [ "$free" -ge "$need" ] || { echo "[$(ts)] CAND_BUILD_ABORT $n: only ${free}G free on /mnt/sdc after 30 min"; exit 1; }
   echo "[$(ts)] CAND_BUILD_START $n map sha $(sha256sum $D/$n.json | cut -c1-16)"
   nice taskset -c 24-31 $PY $ED --source-dir $M --drop-map $D/$n.json --output-dir $C/$n --link-unchanged > $C/$n.build.log 2>&1 || { echo "[$(ts)] CAND_BUILD_FAIL $n $(tail -1 $C/$n.build.log | cut -c1-200)"; exit 1; }
 fi
