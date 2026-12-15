@@ -8,7 +8,7 @@ PY=/srv/ml/envs/envs/omk-qwen4/bin/python; ED=$Q/repo/recipes/qwen3_6_35b_a3b_pr
 ts() { date -u +%FT%TZ; }; mkdir -p $C
 [ -e $C/$n/BUILD_DONE ] && [ -e $C/$n/tiktoken.model ] && { echo "[$(ts)] CAND_BUILD_SKIP $n"; exit 0; }
 if [ ! -e $C/$n/BUILD_DONE ]; then
-  free=$(df --output=avail -BG /mnt/sdc | tail -1 | tr -dc 0-9); [ "$free" -ge 250 ] || { echo "[$(ts)] CAND_BUILD_ABORT $n: only ${free}G free on /mnt/sdc"; exit 1; }
+  free=$(df --output=avail -BG /mnt/sdc | tail -1 | tr -dc 0-9); [ "$free" -ge 200 ] || { echo "[$(ts)] CAND_BUILD_ABORT $n: only ${free}G free on /mnt/sdc"; exit 1; }
   echo "[$(ts)] CAND_BUILD_START $n map sha $(sha256sum $D/$n.json | cut -c1-16)"
   nice taskset -c 24-31 $PY $ED --source-dir $M --drop-map $D/$n.json --output-dir $C/$n > $C/$n.build.log 2>&1 || { echo "[$(ts)] CAND_BUILD_FAIL $n $(tail -1 $C/$n.build.log | cut -c1-200)"; exit 1; }
 fi

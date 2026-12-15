@@ -6,7 +6,7 @@
 # drop map + stock weights, and /mnt/sdc cannot hold more than two at a time. Results, logs and configs stay.
 # Waits for the GPU to be free first. Drain: touch $Q/canary/drain (stops before the next model). Lines CC_* / CAN_*.
 set -u; G=${1:?gpu}; shift; Q=/mnt/sdc/ml/qwen4; HERE=$(dirname "$(readlink -f "$0")"); O=$Q/canary; mkdir -p $O; L=$O/canary_gpu$G.log
-TEMPLATES=${TEMPLATES:-humanevalplus_full multipl_e_100}
+TEMPLATES=${TEMPLATES:-humanevalplus_full_think multipl_e_100}
 say() { echo "[$(date -u +%FT%TZ)] $*" | tee -a "$L"; }
 echo $$ > $O/chain_gpu$G.pid; say "CC_START gpu$G: $* (templates: $TEMPLATES) recipe $(cut -c1-40 "$HERE/COMMIT" 2>/dev/null)"
 for n in "$@"; do

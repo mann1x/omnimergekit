@@ -302,7 +302,7 @@ def make_chat_request(chat_url: str, prompt: str, lang: str, max_tokens: int,
                       model_name: str, timeout: int = 600,
                       max_retries: int = 6,
                       temperature: float = 0.0, top_p: float = 1.0,
-                      top_k: int = 0) -> str:
+                      top_k: int = 0, chat_template_kwargs: dict | None = None) -> str:
     """Chat completion (defaults greedy). Returns the assistant content (code
     extracted by the caller). Same retry/backoff policy as make_request."""
     instruction = chat_instruction(prompt, lang)
@@ -315,6 +315,8 @@ def make_chat_request(chat_url: str, prompt: str, lang: str, max_tokens: int,
         "top_k": top_k,
         "stream": False,
     }
+    if chat_template_kwargs:  # e.g. {"reasoning_effort": "off"} on a server whose default is thinking on
+        payload["chat_template_kwargs"] = chat_template_kwargs
     last_err = None
     for attempt in range(max_retries + 1):
         try:
@@ -410,7 +412,8 @@ def gen_one(args, doc, out_dir: Path, scache, lock) -> tuple[str, str, float, in
         raw = make_chat_request(chat_url, prompt, args.lang,
                                 args.max_tokens, args.model_name,
                                 temperature=args.temperature, top_p=args.top_p,
-                                top_k=args.top_k)
+                                top_k=args.top_k,
+                                chat_template_kwargs=json.loads(args.chat_template_kwargs) if args.chat_template_kwargs else None)
         completion = chat_to_body(prompt, extract_code_block(raw), stop, name)
     else:
         completion = make_request(
@@ -452,6 +455,8 @@ def main():
                          "/v1/chat/completions + chat template + code extraction "
                          "(required for reasoning/instruct models like Gemma-4)")
     ap.add_argument("--max-tokens", type=int, default=1024)
+    ap.add_argument("--chat-template-kwargs", default="",
+                    help="JSON object sent as chat_template_kwargs with every chat request (chat mode only)")
     ap.add_argument("--temperature", type=float, default=0.0,
                     help="Sampling temperature (0 = greedy; default greedy for "
                          "frozen canonical MPE). Shadow templates set the gemma "

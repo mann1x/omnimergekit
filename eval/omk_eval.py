@@ -1420,6 +1420,9 @@ def dispatch_multipl(template: dict, model_tag: str, base_url: str,
                 "--model-name", model_tag,
                 "--out-dir", str(gen_dir),
                 "--max-tokens", str(max_tokens),
+                # backend_args.chat_template_kwargs -> sent with every chat request (e.g. reasoning off on a server
+                # whose default is thinking on). Absent -> the command line is unchanged.
+                *(["--chat-template-kwargs", json.dumps(ba["chat_template_kwargs"])] if ba.get("chat_template_kwargs") else []),
                 # Sampler from generation.* — defaults greedy (0.0/1.0/0) so the
                 # frozen canonical MPE templates are byte-identical; shadow
                 # templates (e.g. multipl_e_sampler_probe) carry the gemma vendor
