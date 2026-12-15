@@ -28,7 +28,7 @@ case ${1:-status} in
 probe)
   g=${2:?gpu}; n=${3:-12}
   CUDA_VISIBLE_DEVICES=$g nice taskset -c 16-23 "$PY" -I "$TOOL" --model $MODEL "${args[@]}" --out "$MAP/probe" \
-    --probe "$n" ${CHUNK:+--chunk $CHUNK} "${X[@]}" 2>&1 | grep -a -E "^QMAP|Error|error|Traceback|  File" | tee -a "$MAP/probe.log";;
+    --probe "$n" --probe-tag "${TAG:-a}" ${CHUNK:+--chunk $CHUNK} "${X[@]}" 2>&1 | grep -a -E "^QMAP|Error|error|Traceback|  File" | tee -a "$MAP/probe.log";;
 start)
   g=${2:?gpu}; sh=${3:?shard i/n}; d=$MAP/shard_${sh%%/*}; mkdir -p "$d"
   alive "$d/pid" && { say "QMAP shard $sh already running (pid $(cat "$d/pid"))"; exit 0; }

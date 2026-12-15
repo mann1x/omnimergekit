@@ -309,6 +309,7 @@ def main(argv=None) -> int:
     ap.add_argument("--max-seq-tokens", type=int, default=0, help="0 = no cap; longer sequences are listed as failed")
     ap.add_argument("--probe", type=int, default=0, help="forward N sequences spread over the lengths, write nothing")
     ap.add_argument("--probe-full-max", type=int, default=6000)
+    ap.add_argument("--probe-tag", default="a", help="names the routing counts a probe saves (to diff two setups)")
     ap.add_argument("--checkpoint-every", type=int, default=50)
     ap.add_argument("--gpu-mem", default="90GiB")
     ap.add_argument("--cpu-mem", default="120GiB")
@@ -369,6 +370,7 @@ def main(argv=None) -> int:
         print("QMAP_RESUME", len(state["done"]), "done", len(state["failed"]), "failed", flush=True)
     done = set(state["done"]) | {f["id"] for f in state["failed"]}
     t_run, tok_run, since = time.time(), 0, 0
+    probe_tc: dict[str, np.ndarray] = {}
     tok_todo = sum(e["n"] for e in todo if e["id"] not in done)
     with torch.inference_mode():
         for e in todo:
@@ -404,6 +406,7 @@ def main(argv=None) -> int:
                 line = {"id": e["id"], "tokens": e["n"], "gen": g, "s": round(dt, 1), "tok_s": round(e["n"] / dt),
                         "peak_gib": round(torch.cuda.max_memory_allocated(dev) / 2**30, 1),
                         "gen_nll": round(float(nll.sum()) / max(1, g), 3), "top1": round(int(top.sum()) / max(1, g), 3)}
+                ref_main = acc.tc.clone()
                 if e["n"] <= a.probe_full_max:
                     acc.zero()
                     forward_seq(model, acc, ids, cls, img, e["n"], a)
@@ -412,6 +415,7 @@ def main(argv=None) -> int:
                     forward_seq(model, acc, ids, cls, img, max(256, e["n"] // 5), a)
                     line["chunked_vs_full_diff"] = round(float((acc.tc - ref).abs().sum()) / (2 * total), 6)
                 print("QMAP_PROBE", json.dumps(line), flush=True)
+                probe_tc[e["id"]] = ref_main.cpu().numpy()
                 continue
             k = keys.index(e["key"])
             arrs["tc"][k] += acc.tc
@@ -434,7 +438,8 @@ def main(argv=None) -> int:
                 print("QMAP_PROGRESS", len(state["done"]), "/", len(todo), f"{rate:.0f} tok/s",
                       f"left {left / max(1, rate) / 3600:.2f} h", "failed", len(state["failed"]), flush=True)
     if a.probe:
-        print("QMAP_PROBE_DONE", flush=True)
+        np.savez_compressed(out / f"probe_tc.{a.probe_tag}.npz", **probe_tc)
+        print("QMAP_PROBE_DONE", out / f"probe_tc.{a.probe_tag}.npz", flush=True)
         return 0
     save(out, keys, arrs, state, a, True)
     print("QMAP_DONE", len(state["done"]), "sequences", tok_run, "tokens this run", len(state["failed"]), "failed",
