@@ -232,8 +232,18 @@ def load_model(a):
     from transformers import AutoModelForImageTextToText
 
     t0 = time.time()
-    model = AutoModelForImageTextToText.from_pretrained(a.model, dtype=torch.bfloat16, device_map="auto",
-                                                        max_memory={0: a.gpu_mem, "cpu": a.cpu_mem})
+    # Everything on the one GPU except the n-gram table (~38 GiB in bf16), which stays in host RAM: the model's
+    # forward moves the ids to the table's device and the rows back. Loaded on the CPU and moved by hand: an
+    # automatic device map puts the table on the GPU when it fits (and offloads the last layers instead), and a
+    # hand-written map with the table nested under a GPU entry is undone by the dispatch hook of the parent.
+    model = AutoModelForImageTextToText.from_pretrained(a.model, dtype=torch.bfloat16)
+    tables = [m for n, m in model.named_modules() if n.endswith("ngram_embedding")]
+    held = [m._parameters["weight"] for m in tables]
+    for m in tables:
+        m._parameters["weight"] = None
+    model.to(torch.device("cuda:0"))
+    for m, w in zip(tables, held, strict=True):
+        m._parameters["weight"] = w
     model.eval()
     where: dict[str, list] = {}
     for name, p in model.named_parameters():
@@ -247,7 +257,7 @@ def load_model(a):
     off_gpu = [n for n, p in model.named_parameters() if p.device.type != "cuda" and "ngram_embedding" not in n]
     if off_gpu:
         raise SystemExit(f"QMAP_ABORT {len(off_gpu)} parameters besides the n-gram table are not on the GPU, e.g. "
-                         f"{off_gpu[:3]}: raise --gpu-mem or free the card")
+                         f"{off_gpu[:3]}")
     layers = model.model.language_model.layers
     return model, layers, next(layers[0].mlp.experts.parameters()).device
 
@@ -311,8 +321,6 @@ def main(argv=None) -> int:
     ap.add_argument("--probe-full-max", type=int, default=6000)
     ap.add_argument("--probe-tag", default="a", help="names the routing counts a probe saves (to diff two setups)")
     ap.add_argument("--checkpoint-every", type=int, default=50)
-    ap.add_argument("--gpu-mem", default="90GiB")
-    ap.add_argument("--cpu-mem", default="120GiB")
     ap.add_argument("--image-token", type=int, default=248056)
     ap.add_argument("--merge-area", type=int, default=4)
     ap.add_argument("--think-open", type=int, default=248068)
@@ -408,12 +416,18 @@ def main(argv=None) -> int:
                         "gen_nll": round(float(nll.sum()) / max(1, g), 3), "top1": round(int(top.sum()) / max(1, g), 3)}
                 ref_main = acc.tc.clone()
                 if e["n"] <= a.probe_full_max:
+                    # one whole forward vs small chunks: selections that moved (counts), gate weight that moved,
+                    # and the generated-token NLL of each -- bf16 rounding differs with the chunking, so near-tied
+                    # experts at the top-k boundary can swap; the weight share says how much routing that is
                     acc.zero()
-                    forward_seq(model, acc, ids, cls, img, e["n"], a)
-                    ref = acc.tc.clone()
+                    n_f, c_f, _ = forward_seq(model, acc, ids, cls, img, e["n"], a)
+                    ref, ref_w = acc.tc.clone(), acc.ws.clone()
                     acc.zero()
-                    forward_seq(model, acc, ids, cls, img, max(256, e["n"] // 5), a)
+                    n_c, c_c, _ = forward_seq(model, acc, ids, cls, img, max(256, e["n"] // 5), a)
                     line["chunked_vs_full_diff"] = round(float((acc.tc - ref).abs().sum()) / (2 * total), 6)
+                    line["chunked_vs_full_wdiff"] = round(float((acc.ws - ref_w).abs().sum()) / (2 * float(ref_w.sum())), 6)
+                    line["nll_full"] = round(float(n_f.sum()) / max(1, int(c_f.sum())), 4)
+                    line["nll_chunked"] = round(float(n_c.sum()) / max(1, int(c_c.sum())), 4)
                 print("QMAP_PROBE", json.dumps(line), flush=True)
                 probe_tc[e["id"]] = ref_main.cpu().numpy()
                 continue

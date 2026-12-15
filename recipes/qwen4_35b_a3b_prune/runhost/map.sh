@@ -12,8 +12,11 @@ Q=/mnt/sdc/ml/qwen4; CORPUS=${CORPUS:-$Q/corpus_v1}; MAP=${MAP:-$Q/map_v1}; PR=$
 HERE=$(dirname "$(readlink -f "$0")"); TOOL=$HERE/../qwen4_expert_map.py
 PY=/mnt/sdc/envs/vllm-qwen4/bin/python; MODEL=/mnt/sdc/ml/models/Qwen4-35B-A3B
 PARTS=${PARTS:-p1_train p3_train p3py_train pimg_train p2_train}
-# EXTRA=/mnt/sdc/envs/qwen4-map-extra adds optional kernels (flash-linear-attention) kept outside the serving venv
-X=(); [ -n "${EXTRA:-}" ] && X=(--extra-path "$EXTRA")
+# Packages the map needs but the serving venv lacks live OUTSIDE it and are put on sys.path by the tool:
+#   ACCEL (accelerate, required by device_map) always; EXTRA=/mnt/sdc/envs/qwen4-map-extra adds the optional
+#   linear-attention kernels (flash-linear-attention).
+ACCEL=${ACCEL:-/mnt/sdc/envs/qwen4-map-accel}
+X=(--extra-path "$ACCEL"); [ -n "${EXTRA:-}" ] && X+=(--extra-path "$EXTRA")
 export HF_HOME=/mnt/sdc/envs/hf_home TMPDIR=/mnt/sdc/envs/tmp XDG_CACHE_HOME=/mnt/sdc/envs/xdg_cache
 export CUDA_DEVICE_ORDER=PCI_BUS_ID PYTHONUNBUFFERED=1 TOKENIZERS_PARALLELISM=false
 mkdir -p "$MAP" "$TMPDIR" "$HF_HOME" "$XDG_CACHE_HOME"
