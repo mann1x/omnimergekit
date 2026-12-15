@@ -1004,6 +1004,14 @@ def dispatch_lm_eval(template: dict, model_tag: str, base_url: str,
     # is simply never read).
     os.environ["OMK_THINKING_DB"] = str(
         cache_dir / f"{cache_prefix}_{model_tag}_rank0.db")
+    # Execution limit of the code scorer (lm_eval_tasks/humaneval_chat/utils_chat.py pass_at_k). Only a template's
+    # `scoring.code_eval_timeout` sets it, so the value is part of the recorded template; a stray caller env is dropped.
+    _cet = (template.get("scoring") or {}).get("code_eval_timeout")
+    if _cet is not None:
+        os.environ["OMK_CODE_EVAL_TIMEOUT"] = str(float(_cet))
+        log(f">>> OMK_CODE_EVAL_TIMEOUT {float(_cet):g} s (template scoring.code_eval_timeout; default 3.0)")
+    else:
+        os.environ.pop("OMK_CODE_EVAL_TIMEOUT", None)
     log(f"lm-eval: {' '.join(shlex.quote(c) for c in cmd)}")
     return subprocess.call(cmd)
 
@@ -3170,6 +3178,7 @@ def main() -> None:
         # Resolved sampler (per-model profile overlay). "template_default" means
         # no profile was applied → the template's frozen generation block (greedy
         # anchor unless the template itself declares otherwise).
+        "code_eval_timeout": (template.get("scoring") or {}).get("code_eval_timeout"),
         "sampler": {
             **(template.get("_sampler_meta") or {
                 "profile": None, "name": "template_default", "source": "template_default"}),
