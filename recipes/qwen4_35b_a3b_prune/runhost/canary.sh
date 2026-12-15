@@ -5,21 +5,25 @@
 #   canary.sh GPU NAME MODEL_DIR [TEMPLATE ...]      default templates: humanevalplus_full multipl_e_100
 # Then a multilingual loop screen (loop_screen.py: 128 held-out multilingual + ifchat_v2 prompts, thinking on).
 # Results: $Q/canary/NAME/<template>/ (summary.json = the score), $Q/canary/NAME/loopscreen/summary.json. Resumable (omk_eval sqlite cache); a template with
-# a summary.json is skipped. Lines CAN_*.
+# a numeric score in its summary.json is skipped. Lines CAN_*.
 set -u
 G=${1:?gpu}; N=${2:?name}; M=${3:?model dir}; shift 3; T=("$@"); [ ${#T[@]} -gt 0 ] || T=(humanevalplus_full multipl_e_100)
 HERE=$(dirname "$(readlink -f "$0")"); Q=/mnt/sdc/ml/qwen4; O=$Q/canary/$N; mkdir -p "$O"; L=$Q/canary/canary_gpu$G.log; PORT=$((8340 + G))
 VLLM=/mnt/sdc/envs/vllm-qwen4/bin/vllm; REPO=/srv/ml/repos/omnimergekit; PYO=${PYO:-/srv/ml/envs/envs/omnimergekit/bin/python}
-export XDG_CACHE_HOME=/mnt/sdc/envs/.cache TMPDIR=/mnt/sdc/envs/.tmp HF_HUB_OFFLINE=1 VLLM_ENGINE_READY_TIMEOUT_S=3600
+# caches and temp files stay on /mnt/sdc (the root filesystem is below its floor); the eval tools find lm-eval through PATH
+# and may fetch a bench dataset, so only the server runs with the Hub offline
+export XDG_CACHE_HOME=/mnt/sdc/envs/.cache HF_HOME=/mnt/sdc/envs/.cache/huggingface TMPDIR=/mnt/sdc/envs/.tmp VLLM_ENGINE_READY_TIMEOUT_S=3600
+export PATH="$(dirname "$PYO"):$PATH"
 export CUDA_DEVICE_ORDER=PCI_BUS_ID FLASHINFER_WORKSPACE_BASE=/mnt/sdc/envs/flashinfer_home HF_ALLOW_CODE_EVAL=1
 say() { echo "[$(date -u +%FT%TZ)] $*" | tee -a "$L"; }
 score() { python3 -c "import json,glob,sys;f=sorted(glob.glob(sys.argv[1]+'/**/summary.json',recursive=True));d=json.load(open(f[-1])) if f else {};print(d.get('score','no-summary'), d.get('metric',''), (d.get('sampler') or {}).get('name',''))" "$1" 2>/dev/null; }
-todo=(); for t in "${T[@]}"; do [ -n "$(find "$O/$t" -name summary.json 2>/dev/null | head -1)" ] && say "CAN_SKIP $N $t $(score "$O/$t")" || todo+=("$t"); done
+scored() { python3 -c "import json,glob,sys;f=sorted(glob.glob(sys.argv[1]+'/**/summary.json',recursive=True));sys.exit(0 if f and isinstance(json.load(open(f[-1])).get('score'),(int,float)) else 1)" "$1" 2>/dev/null; }
+todo=(); for t in "${T[@]}"; do scored "$O/$t" && say "CAN_SKIP $N $t $(score "$O/$t")" || todo+=("$t"); done
 need_ls=0; [ "${LOOPSCREEN:-1}" = 1 ] && ! grep -q '"scored": 128' "$O/loopscreen/summary.json" 2>/dev/null && need_ls=1
 [ ${#todo[@]} -gt 0 ] || [ $need_ls = 1 ] || { say "CAN_DONE $N (nothing to do)"; exit 0; }
 used=$(nvidia-smi --id="$G" --query-gpu=memory.used --format=csv,noheader,nounits); [ "$used" -lt 2000 ] || { say "CAN_ABORT gpu$G busy ${used}MiB"; exit 3; }
 c0=$((G * 8)); c1=$((G * 8 + 7))
-( CUDA_VISIBLE_DEVICES=$G setsid nohup taskset -c $c0-$c1 $VLLM serve "$M" --served-model-name "$N" --host 127.0.0.1 --port $PORT \
+( HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES=$G setsid nohup taskset -c $c0-$c1 $VLLM serve "$M" --served-model-name "$N" --host 127.0.0.1 --port $PORT \
     --dtype bfloat16 --trust-remote-code --max-model-len 32768 --max-num-seqs 16 --gpu-memory-utilization 0.92 \
     --disable-flashinfer-autotune --reasoning-parser qwen4 --default-chat-template-kwargs '{"reasoning_effort": "off"}' \
     >> "$O/vllm.log" 2>&1 < /dev/null & echo $! > "$O/server.pid" )

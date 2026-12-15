@@ -16,7 +16,8 @@ for n in "$@"; do
   else m=$Q/cand/$n; bash "$HERE/cand_build.sh" "$n" >> "$L" 2>&1 || { say "CC_FAIL $n build"; continue; }; fi
   # shellcheck disable=SC2086
   bash "$HERE/canary.sh" "$G" "$n" "$m" $TEMPLATES > /dev/null 2>&1; rc=$?
-  ok=1; for t in $TEMPLATES; do [ -n "$(find "$O/$n/$t" -name summary.json 2>/dev/null | head -1)" ] || ok=0; done
+  ok=1; for t in $TEMPLATES; do python3 -c "import json,glob,sys;f=sorted(glob.glob(sys.argv[1]+'/**/summary.json',recursive=True));sys.exit(0 if f and isinstance(json.load(open(f[-1])).get('score'),(int,float)) else 1)" "$O/$n/$t" 2>/dev/null || ok=0; done
+  grep -q '"scored": 128' "$O/$n/loopscreen/summary.json" 2>/dev/null || [ "${LOOPSCREEN:-1}" != 1 ] || ok=0
   say "CC_END $n rc=$rc all_scored=$ok"
   if [ "$n" != stock35b ] && [ $ok = 1 ] && [ -z "${KEEP:-}" ]; then rm -f $Q/cand/$n/model-*.safetensors $Q/cand/$n/BUILD_DONE; say "CC_FREED $n weight shards ($(df --output=avail -BG /mnt/sdc | tail -1 | tr -d ' ') free)"; fi
 done
