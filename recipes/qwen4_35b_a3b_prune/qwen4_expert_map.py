@@ -272,6 +272,7 @@ def save(out: Path, keys: list[str], arrs: dict, state: dict, a, final: bool):
     os.replace(out / "state.tmp", out / "state.json")
     if final:
         meta = {"keys": keys, "classes": CLASSES, "per_key": state["per_key"], "failed": state["failed"],
+                "cut": state.get("cut", {}),
                 "done": len(state["done"]), "args": {k: v for k, v in vars(a).items()}, "serial": state["serial"]}
         (out / "map.json").write_text(json.dumps(meta, indent=1))
 
@@ -328,6 +329,8 @@ def main(argv=None) -> int:
     ap.add_argument("--call-open", type=int, default=248058)
     ap.add_argument("--call-close", type=int, default=248059)
     ap.add_argument("--end", type=int, default=248046)
+    ap.add_argument("--cuts", help="JSON {sequence id: generated tokens to keep} for turns that end in a degenerate "
+                                   "loop (replay rows only); the loop itself is not forwarded")
     ap.add_argument("--extra-path", action="append", default=[],
                     help="directory put first on sys.path before the model code is imported (optional kernels, "
                          "e.g. flash-linear-attention, kept outside the serving environment)")
@@ -341,6 +344,10 @@ def main(argv=None) -> int:
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     idx = index_parts(a.part)
+    cuts = json.loads(Path(a.cuts).read_text()) if a.cuts else {}
+    unknown = sorted(set(cuts) - {e["id"] for e in idx})
+    if unknown and not a.probe:
+        print("QMAP_NOTE cuts for sequences not in these parts:", unknown, flush=True)
     idx.sort(key=lambda e: (-e["n"], e["id"]))
     si, sn = (int(x) for x in a.shard.split("/"))
     keys = sorted({e["key"] for e in idx})
@@ -393,6 +400,12 @@ def main(argv=None) -> int:
                 continue
             r = load_row(e)
             ids, spans = row_ids(r)
+            if e["id"] in cuts:
+                # a turn that ends in a degenerate loop: forward it only up to the loop
+                keep = len(r["prompt_ids"]) + int(cuts[e["id"]])
+                ids, spans = ids[:keep], [[len(r["prompt_ids"]), keep]]
+                state.setdefault("cut", {})[e["id"]] = {"kept_tokens": keep, "of": e["n"]}
+                e = {**e, "n": keep}
             cls = classify(ids, spans, a)
             img = images.get(e["prompts"], e["rid"]) if e["prompts"] and a.image_token in ids else None
             t0 = time.time()

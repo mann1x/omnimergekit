@@ -83,3 +83,14 @@ def test_image_score_found_rule():
     assert s.found(["1.49"], "The ratio is about 1.5.") and not s.found(["1.49"], "The ratio is 2.5.")
     assert s.found(["Yes"], "Yes, the difference is greater.") and not s.found(["no"], "Nothing is known.")
     assert not s.found(["veggie"], "It says vegetables.")
+
+
+def test_loop_start():
+    """A trailing stretch of one or two ids is found at its first token; ordinary endings are not."""
+    import loop_cuts as lc
+
+    good = list(range(1000, 1300))
+    assert lc.loop_start(good, 200) is None
+    assert lc.loop_start([*good, *([7] * 250)], 200) == 300
+    assert lc.loop_start([*good, *([7, 8] * 150)], 200) == 300
+    assert lc.loop_start([*good, *([7] * 50)], 200) is None

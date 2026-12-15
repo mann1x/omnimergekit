@@ -17,6 +17,8 @@ PARTS=${PARTS:-p1_train p3_train p3py_train pimg_train p2_train}
 #   linear-attention kernels (flash-linear-attention).
 ACCEL=${ACCEL:-/mnt/sdc/envs/qwen4-map-accel}
 X=(--extra-path "$ACCEL"); [ -n "${EXTRA:-}" ] && X+=(--extra-path "$EXTRA")
+# turns that end in a degenerate loop are forwarded only up to the loop (written by loop_cuts.py)
+[ -s "$CORPUS/map_cuts.json" ] && X+=(--cuts "$CORPUS/map_cuts.json")
 export HF_HOME=/mnt/sdc/envs/hf_home TMPDIR=/mnt/sdc/envs/tmp XDG_CACHE_HOME=/mnt/sdc/envs/xdg_cache
 export CUDA_DEVICE_ORDER=PCI_BUS_ID PYTHONUNBUFFERED=1 TOKENIZERS_PARALLELISM=false
 mkdir -p "$MAP" "$TMPDIR" "$HF_HOME" "$XDG_CACHE_HOME"
