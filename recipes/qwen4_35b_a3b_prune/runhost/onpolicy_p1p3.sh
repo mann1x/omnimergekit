@@ -77,8 +77,13 @@ gen p3_eval $P/prompts.code.eval.jsonl 4 & G4=$!
 # per capture dir, so a still-running gen_extra makes these exit at once with rc 1 -> wait for it, then rerun).
 gen p3py_train $Q/prompts.code_python.train.jsonl 4 & G5=$!
 gen p3py_eval $Q/prompts.code_python.eval.jsonl 2 & G6=$!
-wait $G1 $G2 $G3 $G4 $G5 $G6
+# Owner 2026-12-15 12:12 CET: a small IMAGE part before the map (a text-only corpus gives no evidence about the experts
+# that serve image tokens): 420 train + 48 eval, one image + one question each, six kinds (chart, document, scene text,
+# photo, UI screenshot, web page -> HTML); omk_qad.image_prompts + omk/models/qwen4-35b-a3b/corpus/image_spec.json.
+gen pimg_train $Q/prompts.image.train.jsonl 4 & G7=$!
+gen pimg_eval $Q/prompts.image.eval.jsonl 2 & G8=$!
+wait $G1 $G2 $G3 $G4 $G5 $G6 $G7 $G8
 stop_servers
 [ -e $O/drain ] && { say "CO_DRAINED (resume: ctl.sh resume)"; exit 0; }
-grep -aq "CO_GEN_EXIT .* rc=[1-9]" <(grep -a CO_GEN_EXIT $L | tail -6) && { say "CO_FAIL a generator failed (rerun resumes)"; exit 1; }
+grep -aq "CO_GEN_EXIT .* rc=[1-9]" <(grep -a CO_GEN_EXIT $L | tail -8) && { say "CO_FAIL a generator failed (rerun resumes)"; exit 1; }
 say "CO_DONE p1p3"
