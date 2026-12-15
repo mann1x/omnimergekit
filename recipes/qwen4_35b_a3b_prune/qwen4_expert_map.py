@@ -284,8 +284,9 @@ def merge(a) -> int:
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     tot: dict[str, np.ndarray] = {}
-    per_key, failed, done = {}, [], 0
+    per_key, failed, done, cut = {}, [], 0, {}
     for d, m in zip(a.merge, metas, strict=True):
+        cut.update(m.get("cut", {}))
         z = np.load(Path(d) / "map.npz")
         ix = [keys.index(k) for k in m["keys"]]
         for name in z.files:
@@ -302,7 +303,7 @@ def merge(a) -> int:
         done += m["done"]
     np.savez_compressed(out / "map.npz", serial=np.int64(0), **tot)
     (out / "map.json").write_text(json.dumps({"keys": keys, "classes": CLASSES, "per_key": per_key, "failed": failed,
-                                              "done": done, "merged_from": a.merge, "args": vars(a)}, indent=1))
+                                              "cut": cut, "done": done, "merged_from": a.merge, "args": vars(a)}, indent=1))
     print("QMAP_MERGED", len(keys), "keys", done, "sequences", len(failed), "failed")
     return 0
 

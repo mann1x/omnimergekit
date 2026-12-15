@@ -1,6 +1,6 @@
 #!/bin/bash
 # bm-919 Qwen4 on-policy corpus -> token sequences + card numbers. CPU only (no GPU, no server needed).
-#   corpus_build.sh [OUT]      default OUT=/mnt/sdc/ml/qwen4/corpus_v1
+#   corpus_build.sh [OUT]      default OUT=/mnt/sdc/ml/qwen4/corpus_v1; P2_ONLY=1 rebuilds only the agentic part
 # Replay parts: exact ids from the captures (omk_qad.ids_corpus). P2: PASS runs' request archives, re-rendered with
 # the reference encoding and checked against the server's token counts (omk_qad.ids_trajectory); held-out runs by
 # p2_extract.py. Safe to re-run: every step rewrites its own outputs; nothing upstream is modified.
@@ -24,9 +24,13 @@ for spec in "p1_train=$V6/prompts.v2.train.jsonl" "p1_eval=$V6/prompts.v2.eval.j
   [ -d "$O/cap_$n" ] || { say "CB_FAIL capture missing: $O/cap_$n"; exit 1; }
   PARTS+=(--part "$n=$O/cap_$n=$p")
 done
-cd "$C" && nice taskset -c 24-31 "$PYO" -m omk_qad.ids_corpus "${PARTS[@]}" --out "$OUT" >> "$L" 2>&1 \
-  || { say "CB_FAIL ids_corpus rc=$?"; exit 1; }
-say "CB_REPLAY_DONE $(grep -a -c '' "$OUT"/seqs.*.jsonl | tr '\n' ' ')"
+if [ -n "${P2_ONLY:-}" ]; then
+  say "CB_REPLAY_KEPT (P2_ONLY: the replay sequence files are not rewritten, e.g. while a map reads them)"
+else
+  cd "$C" && nice taskset -c 24-31 "$PYO" -m omk_qad.ids_corpus "${PARTS[@]}" --out "$OUT" >> "$L" 2>&1 \
+    || { say "CB_FAIL ids_corpus rc=$?"; exit 1; }
+  say "CB_REPLAY_DONE $(grep -a -c '' "$OUT"/seqs.*.jsonl | tr '\n' ' ')"
+fi
 nice python3 "$HERE/p2_extract.py" --arm "$ARM" --difficulty "$V6/task_difficulty_20261202.txt" --out "$OUT/p2" \
   >> "$L" 2>&1; rc=$?
 [ $rc -eq 0 ] || say "CB_WARN p2_extract rc=$rc (see log)"
