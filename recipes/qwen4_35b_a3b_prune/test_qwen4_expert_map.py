@@ -94,3 +94,17 @@ def test_loop_start():
     assert lc.loop_start([*good, *([7] * 250)], 200) == 300
     assert lc.loop_start([*good, *([7, 8] * 150)], 200) == 300
     assert lc.loop_start([*good, *([7] * 50)], 200) is None
+
+
+def test_share_drop_map_greedy():
+    from share_drop_map import greedy_layer
+    # 6 experts, 2 domains: experts 0/1 carry domain A, 4/5 carry domain B, 2/3 are barely used by either
+    a = [0.5, 0.4, 0.05, 0.05, 0.0, 0.0]; b = [0.0, 0.0, 0.05, 0.05, 0.5, 0.4]
+    ids, lost = greedy_layer([a, b], [1.0, 1.0], 2, 2.0)
+    assert ids == [2, 3] and abs(lost[0] - 0.1) < 1e-9 and abs(lost[1] - 0.1) < 1e-9
+    # a heavy weight on A makes even its 5 % experts dearer than B's main experts
+    assert greedy_layer([a, b], [10.0, 1.0], 3, 1.0)[0] == [2, 4, 5]
+    assert greedy_layer([a, b], [1.0, 10.0], 3, 1.0)[0] == [0, 1, 2]
+    # power 2: a cut costs more in a domain that has already lost share
+    ids, lost = greedy_layer([[0.6, 0.2, 0.2, 0.0], [0.0, 0.3, 0.3, 0.4]], [1.0, 1.0], 2, 2.0)
+    assert ids == [1, 2]
