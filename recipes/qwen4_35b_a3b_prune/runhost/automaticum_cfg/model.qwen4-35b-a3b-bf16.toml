@@ -1,0 +1,7 @@
+# What this model is (030 §4.1), as backup_models described it on 2026-12-15 (bm-919 Qwen4-35B-A3B on-policy corpus for the
+# 27B expert prune): Qwen/Qwen4-35B-A3B, stock bf16 safetensors at revision c93e56b88723, served by vLLM 0.36.0rc1 on bs2.
+tag = "qwen4-35b-a3b-bf16"
+family = "Qwen 4 MoE"
+size = "35B-A3B"
+variant = "Qwen4-35B-A3B, bf16, unquantized, served by vLLM (reasoning parser qwen4, tool parser qwen4, tokenizer mode qwen4)"
+notes = "the teacher and on-policy generator of the Qwen4 27B prune corpus (bm-919)"

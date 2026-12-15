@@ -1,0 +1,8 @@
+# bm-919 Qwen4-35B-A3B on-policy corpus P2 (backup_models, 2026-12-15): the stock BF16 model on vLLM 0.36.0rc1, bs2 GPU1 :8331
+# (omnimergekit recipes/qwen4_35b_a3b_prune/runhost/onpolicy_p1p3.sh). It listens only on loopback: the daemon listens on
+# base_url's address and forwards to it.
+kind = "openai-compatible"
+base_url = "http://172.17.0.1:8331/v1"
+forward_to = "127.0.0.1:8331"
+host = "blackswan-2"
+capacity = 8

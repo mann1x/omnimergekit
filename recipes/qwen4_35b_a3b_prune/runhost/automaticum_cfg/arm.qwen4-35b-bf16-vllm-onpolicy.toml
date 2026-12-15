@@ -1,0 +1,21 @@
+# bm-919 Qwen4-35B-A3B on-policy corpus, part 2 (backup_models, plan docs/plans/plan_bm919_qwen4_onpolicy_corpus.md, owner
+# 2026-12-15 12:12 CET "ok"): the v6 / Cyber-Tiel part-2 arm's harness, SDK 4.100.316, guards and cut tool surface, so the
+# corpora are comparable; endpoint + model = stock Qwen4-35B-A3B BF16 on GPU1; sampler = the Qwen4 card's thinking-mode
+# setting (temp 1.0, top-p 0.95, top-k 20, min-p 0), no penalties. Thinking/context/limits as the v6 template (65536 ctx,
+# wall 3600, idle 900).
+extends = "v6-bf16-vllm-onpolicy-t8s316"
+endpoint = "qwen4-35b-bf16-vllm-g1-8331"
+
+[model]
+model = "qwen4-35b-a3b-bf16"
+
+[sampler]
+owner = "arm"
+name = "qwen4-card-thinking-2026-12-15"
+temperature = 1.0
+top_p = 0.95
+top_k = 20
+min_p = 0.0
+repeat_penalty = 1.0
+repeat_last_n = 0
+presence_penalty = 0.0
