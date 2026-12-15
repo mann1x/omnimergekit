@@ -40,7 +40,10 @@ def loops(d):
         a = json.load(open(f"{d}/loopscreen/summary.json"))["by_category"]["all"]
     except (OSError, KeyError):
         return "loops missing"
-    return f"loops {a['loops']}/{a['n']} capped {a['capped']} p50 {a['tokens_p50']} tok"
+    extra = ""
+    for f in sorted(glob.glob(f"{d}/loopscreen_s*/summary.json")):
+        b = json.load(open(f))["by_category"]["all"]; extra += f" +{b['loops']}/{b['n']}"
+    return f"loops {a['loops']}/{a['n']}{extra} capped {a['capped']} p50 {a['tokens_p50']} tok"
 
 
 for name in sys.argv[2:]:

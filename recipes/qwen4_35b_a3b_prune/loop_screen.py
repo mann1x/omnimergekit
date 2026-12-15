@@ -50,6 +50,8 @@ def main():
     ap.add_argument("--categories", default="multilingual,ifchat_v2")
     ap.add_argument("--max-tokens", type=int, default=12000); ap.add_argument("--concurrency", type=int, default=16)
     ap.add_argument("--timeout", type=int, default=3600)
+    ap.add_argument("--seed-offset", type=int, default=0,
+                    help="added to every row's seed: a second / third pass over the same prompts (use another --out)")
     a = ap.parse_args()
     cats = set(a.categories.split(","))
     rows = [r for r in map(json.loads, open(a.prompts)) if r["category"] in cats]
@@ -58,14 +60,14 @@ def main():
     todo = [(i, r) for i, r in enumerate(rows) if r["id"] not in done]
     fails = 0
     with open(path, "a") as out, cf.ThreadPoolExecutor(a.concurrency) as ex:
-        futs = {ex.submit(ask, a.base_url, a.model, r, i, a.max_tokens, a.timeout): r for i, r in todo}
+        futs = {ex.submit(ask, a.base_url, a.model, r, i + a.seed_offset, a.max_tokens, a.timeout): r for i, r in todo}
         for f in cf.as_completed(futs):
             try:
                 out.write(json.dumps(f.result(), ensure_ascii=False) + "\n"); out.flush()
             except Exception as e:  # noqa: BLE001 - one failed request must not end the screen; it is counted
                 fails += 1; print("LS_REQ_FAIL", futs[f]["id"], repr(e)[:200], flush=True)
     res = [json.loads(line) for line in open(path)]
-    summ = {"model": a.model, "prompts": len(rows), "scored": len(res), "failed_requests": fails,
+    summ = {"model": a.model, "prompts": len(rows), "scored": len(res), "failed_requests": fails, "seed_offset": a.seed_offset,
             "max_tokens": a.max_tokens, "tail_chars": TAIL, "loop_ratio_below": RATIO, "by_category": {}}
     for cat in sorted(cats) + ["all"]:
         rr = [r for r in res if cat == "all" or r["category"] == cat]

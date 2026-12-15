@@ -22,7 +22,8 @@ score() { python3 -c "import json,glob,sys;f=sorted(glob.glob(sys.argv[1]+'/**/s
 scored() { python3 -c "import json,glob,sys;f=sorted(glob.glob(sys.argv[1]+'/**/summary.json',recursive=True));sys.exit(0 if f and isinstance(json.load(open(f[-1])).get('score'),(int,float)) else 1)" "$1" 2>/dev/null; }
 todo=(); for t in "${T[@]}"; do scored "$O/$t" && say "CAN_SKIP $N $t $(score "$O/$t")" || todo+=("$t"); done
 need_ls=0; [ "${LOOPSCREEN:-1}" = 1 ] && ! grep -q '"scored": 128' "$O/loopscreen/summary.json" 2>/dev/null && need_ls=1
-[ ${#todo[@]} -gt 0 ] || [ $need_ls = 1 ] || { say "CAN_DONE $N (nothing to do)"; exit 0; }
+for so in ${LOOP_SEEDS:-}; do grep -q '"scored": 128' "$O/loopscreen_s$so/summary.json" 2>/dev/null || need_ls=2; done
+[ ${#todo[@]} -gt 0 ] || [ $need_ls != 0 ] || { say "CAN_DONE $N (nothing to do)"; exit 0; }
 used=$(nvidia-smi --id="$G" --query-gpu=memory.used --format=csv,noheader,nounits); [ "$used" -lt 2000 ] || { say "CAN_ABORT gpu$G busy ${used}MiB"; exit 3; }
 c0=$((G * 8)); c1=$((G * 8 + 7))
 e0=$((16 + G * 4)); e1=$((19 + G * 4))   # eval tools and scorer on their own cores, beside the server's
@@ -56,9 +57,16 @@ for t in "${todo[@]}"; do
     && say "CAN_OK $N $t $(score "$O/$t")" || say "CAN_FAIL $N $t $(tail -1 "$O/$t.log" | cut -c1-200)"
 done
 # multilingual loop screen on the same server (thinking on per request, card sampler); LOOPSCREEN=0 skips it
-if [ $need_ls = 1 ]; then
+if [ $need_ls != 0 ] && ! grep -q '"scored": 128' "$O/loopscreen/summary.json" 2>/dev/null; then
   taskset -c $e0-$e1 python3 -I "$HERE/../loop_screen.py" --base-url http://127.0.0.1:$PORT/v1 --model "$N" \
     --prompts /mnt/sdc/omk-model-optimizer/runs/v6_onpolicy/prompts.v2.eval.jsonl --out "$O/loopscreen" > "$O/loopscreen.log" 2>&1
   say "CAN_LOOPS $N $(tail -1 "$O/loopscreen.log" | cut -c1-200)"
 fi
+# LOOP_SEEDS="1000 2000": further passes of the loop screen with other seeds (finalists; 128 prompts cannot rank)
+for so in ${LOOP_SEEDS:-}; do
+  grep -q '"scored": 128' "$O/loopscreen_s$so/summary.json" 2>/dev/null && continue
+  taskset -c $e0-$e1 python3 -I "$HERE/../loop_screen.py" --base-url http://127.0.0.1:$PORT/v1 --model "$N" --seed-offset "$so" \
+    --prompts /mnt/sdc/omk-model-optimizer/runs/v6_onpolicy/prompts.v2.eval.jsonl --out "$O/loopscreen_s$so" > "$O/loopscreen_s$so.log" 2>&1
+  say "CAN_LOOPS $N seed+$so $(tail -1 "$O/loopscreen_s$so.log" | cut -c1-200)"
+done
 stop; say "CAN_DONE $N"
