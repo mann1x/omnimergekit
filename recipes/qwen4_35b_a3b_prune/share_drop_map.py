@@ -52,11 +52,20 @@ def main():
     ap.add_argument("--domain", action="append", default=[], metavar="NAME=WEIGHT:REGEX")
     ap.add_argument("--rest-weight", type=float, default=1.0)
     ap.add_argument("--power", type=float, default=2.0)
+    ap.add_argument("--score", choices=["tc", "wsum"], default="tc",
+                    help="share of selections (tc) or of gate weight (wsum)")
     ap.add_argument("-o", "--output", required=True)
     a = ap.parse_args()
     cm = json.load(open(a.competence_map)); md = cm["metadata"]
     n_layers, n_exp = int(md["num_layers"]), int(md["num_experts"]); cats = list(cm["categories"])
-    raw = raw_per_cat_layer(cm, cats, n_layers, n_exp, "tc")
+    if a.score == "tc":
+        raw = raw_per_cat_layer(cm, cats, n_layers, n_exp, "tc")
+    else:  # gate weight the expert received (qwen4_map_export.py writes it as "wsum")
+        raw = {c: {li: [0.0] * n_exp for li in range(n_layers)} for c in cats}
+        for c in cats:
+            for li in range(n_layers):
+                for x in cm["categories"][c][str(li)]:
+                    raw[c][li][int(x["id"])] = float(x["wsum"])
     doms, used = [], set()
     for spec in a.domain:
         name, rest = spec.split("=", 1); weight, rx = rest.split(":", 1)
@@ -85,7 +94,7 @@ def main():
     drop["mtp"] = sorted(sorted(range(n_exp), key=lambda e: (glob[e], e))[:a.drop_count])
     json.dump(drop, open(a.output, "w"))
     write_sidecar(a.output, inputs=[a.competence_map])
-    print(f"[share_drop_map] L={n_layers} E={n_exp} drop {a.drop_count}/layer power {a.power:g} -> {a.output}")
+    print(f"[share_drop_map] L={n_layers} E={n_exp} drop {a.drop_count}/layer power {a.power:g} score {a.score} -> {a.output}")
     print("[share_drop_map] share lost on the map (mean over layers): "
           + "  ".join(f"{n} w={wt:g} {100 * x:.1f}%" for (n, wt, _), x in zip(doms, mean_lost)))
 

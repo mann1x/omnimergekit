@@ -12,8 +12,10 @@ HERE=$(dirname "$(readlink -f "$0")"); Q=/mnt/sdc/ml/qwen4; O=$Q/canary/$N; mkdi
 VLLM=/mnt/sdc/envs/vllm-qwen4/bin/vllm; REPO=/srv/ml/repos/omnimergekit; PYO=${PYO:-/srv/ml/envs/envs/omnimergekit/bin/python}
 # caches and temp files stay on /mnt/sdc (the root filesystem is below its floor); the eval tools find lm-eval through PATH
 # and may fetch a bench dataset, so only the server runs with the Hub offline
-export XDG_CACHE_HOME=/mnt/sdc/envs/.cache HF_HOME=/mnt/sdc/envs/.cache/huggingface TMPDIR=/mnt/sdc/envs/.tmp VLLM_ENGINE_READY_TIMEOUT_S=3600
-export PATH="$(dirname "$PYO"):$PATH"
+# The SERVER keeps the exact environment of servers.sh: with the eval env first in PATH, flashinfer rebuilt all its
+# kernels at start (several minutes, 2026-12-15); the eval-only settings go in EVENV and are applied per eval command.
+export XDG_CACHE_HOME=/mnt/sdc/envs/.cache TMPDIR=/mnt/sdc/envs/.tmp VLLM_ENGINE_READY_TIMEOUT_S=3600
+EVENV=(env "PATH=$(dirname "$PYO"):$PATH" HF_HOME=/mnt/sdc/envs/.cache/huggingface)
 export CUDA_DEVICE_ORDER=PCI_BUS_ID FLASHINFER_WORKSPACE_BASE=/mnt/sdc/envs/flashinfer_home HF_ALLOW_CODE_EVAL=1
 say() { echo "[$(date -u +%FT%TZ)] $*" | tee -a "$L"; }
 score() { python3 -c "import json,glob,sys;f=sorted(glob.glob(sys.argv[1]+'/**/summary.json',recursive=True));d=json.load(open(f[-1])) if f else {};print(d.get('score','no-summary'), d.get('metric',''), (d.get('sampler') or {}).get('name',''))" "$1" 2>/dev/null; }
@@ -23,9 +25,12 @@ need_ls=0; [ "${LOOPSCREEN:-1}" = 1 ] && ! grep -q '"scored": 128' "$O/loopscree
 [ ${#todo[@]} -gt 0 ] || [ $need_ls = 1 ] || { say "CAN_DONE $N (nothing to do)"; exit 0; }
 used=$(nvidia-smi --id="$G" --query-gpu=memory.used --format=csv,noheader,nounits); [ "$used" -lt 2000 ] || { say "CAN_ABORT gpu$G busy ${used}MiB"; exit 3; }
 c0=$((G * 8)); c1=$((G * 8 + 7))
+# THINK=1: the server default stays the model's own (reasoning_effort high) for a thinking-on reference run
+# (templates *_think, whose stop list has no closing fence); default: thinking off.
+TK=(--default-chat-template-kwargs '{"reasoning_effort": "off"}'); [ "${THINK:-0}" = 1 ] && TK=()
 ( HF_HUB_OFFLINE=1 CUDA_VISIBLE_DEVICES=$G setsid nohup taskset -c $c0-$c1 $VLLM serve "$M" --served-model-name "$N" --host 127.0.0.1 --port $PORT \
     --dtype bfloat16 --trust-remote-code --max-model-len 32768 --max-num-seqs 16 --gpu-memory-utilization 0.92 \
-    --disable-flashinfer-autotune --reasoning-parser qwen4 --default-chat-template-kwargs '{"reasoning_effort": "off"}' \
+    --disable-flashinfer-autotune --reasoning-parser qwen4 "${TK[@]}" \
     >> "$O/vllm.log" 2>&1 < /dev/null & echo $! > "$O/server.pid" )
 sleep 2; spid=$(cat "$O/server.pid")
 stop() { kill -TERM "$spid" 2>/dev/null; for i in $(seq 1 60); do kill -0 "$spid" 2>/dev/null || break; sleep 2; done; }
@@ -38,9 +43,10 @@ probe() { curl -s -m 600 http://127.0.0.1:$PORT/v1/chat/completions -H 'Content-
   | python3 -c "import json,sys; m=json.load(sys.stdin)['choices'][0]['message']; r=(m.get('reasoning') or m.get('reasoning_content') or ''); c=m.get('content') or ''; print(len(r), len(c), int('<think>' in c))"; }
 p_off=$(probe ""); p_on=$(probe '"chat_template_kwargs": {"reasoning_effort": "high"},')
 say "CAN_SERVER_UP $N gpu$G $(nvidia-smi --id="$G" --query-gpu=memory.used --format=csv,noheader) probe (reasoning chars / content chars / think tag) default: $p_off | forced high: $p_on"
-case "$p_off" in "0 "[1-9]*" 0") ;; *) say "CAN_ABORT $N: thinking is not off (or no answer) on this server"; stop; exit 1;; esac
+if [ "${THINK:-0}" = 1 ]; then case "$p_off" in "0 "*) say "CAN_ABORT $N: THINK=1 but the default answer has no reasoning"; stop; exit 1;; esac
+else case "$p_off" in "0 "[1-9]*" 0") ;; *) say "CAN_ABORT $N: thinking is not off (or no answer) on this server"; stop; exit 1;; esac; fi
 for t in "${todo[@]}"; do
-  ( cd $REPO/eval && taskset -c $c0-$c1 "$PYO" omk_eval.py --model "$M" --tokenizer "$M/tokenizer-compat" --served-name "$N" --template "$t" \
+  ( cd $REPO/eval && "${EVENV[@]}" taskset -c $c0-$c1 "$PYO" omk_eval.py --model "$M" --tokenizer "$M/tokenizer-compat" --served-name "$N" --template "$t" \
       --backend vllm --no-server --port $PORT --results-dir "$O/$t" ${OMK_EXTRA:-} ) > "$O/$t.log" 2>&1 \
     && say "CAN_OK $N $t $(score "$O/$t")" || say "CAN_FAIL $N $t $(tail -1 "$O/$t.log" | cut -c1-200)"
 done
