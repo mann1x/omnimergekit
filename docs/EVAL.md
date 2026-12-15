@@ -129,3 +129,18 @@ The patched line wraps the request in try/except returning `[]` on
 TimeoutError (lm-eval will retry the document via the cache). Apply
 this patch to any fresh pod / fresh env install of lm-eval. See
 `docs/PATCHES.md` for the diff.
+
+## Code scorer execution limit: 30 s (since 2026-12-15)
+
+The HumanEval / HumanEval+ tasks score with Hugging Face `code_eval`, which runs each answer together with the
+problem's whole test suite and kills it after `timeout` seconds. Its own default (3.0 s) was sized for the original
+HumanEval tests and is wrong for HE+: on bs2 the benchmark's own reference solutions of `HumanEval/15` and
+`HumanEval/139` need 4.5 s and 5.6 s, so no model could pass them, and correct but slower answers were killed
+(Qwen4-35B-A3B, thinking off: 4 of 19 "failures", 88.4 % at 3 s vs 90.9 % at 30 s on the same cached answers).
+
+- Default: **30 s** (`CODE_EVAL_TIMEOUT_DEFAULT` in `eval/omk_eval.py`, same value in the scorer files under
+  `eval/lm_eval_tasks/`). A template can set `scoring.code_eval_timeout`; `--metadata scoring.code_eval_timeout=N`
+  overrides it for one run.
+- The resolved value is written to `summary.json` as `code_eval_timeout` and logged as `>>> OMK_CODE_EVAL_TIMEOUT`.
+- HE / HE+ scores made before 2026-12-15 used 3.0 s (their `summary.json` has no `code_eval_timeout` key). Do not
+  put a 3 s row and a 30 s row in one table without saying so; a 3 s run can be re-scored from its sqlite cache.

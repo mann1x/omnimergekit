@@ -58,6 +58,7 @@ import re
 import evaluate as hf_evaluate
 
 # Initialize the HF code_eval scorer once (mirrors lm-eval's humaneval/utils.py).
+CODE_EVAL_TIMEOUT_DEFAULT = 30.0
 _compute = hf_evaluate.load("code_eval")
 # Warm-up call — surfaces broken sandbox configs early.
 _compute.compute(
@@ -75,15 +76,17 @@ def pass_at_k(references, predictions, k=None):
         k = [1]
     if isinstance(k, int):
         k = [k]
-    # code_eval kills a program (answer + the problem's whole test suite) after `timeout` seconds; its default 3.0 was
-    # sized for the original HumanEval tests. The HE+ suites are heavier: on bs2 the benchmark's own reference
-    # solutions of HumanEval/15 and /139 need 4.5 s and 5.6 s, so those two could not pass at all (2026-12-15).
-    # A template sets `scoring.code_eval_timeout`; omk_eval exports it here. Unset = 3.0, the historical basis.
+    # code_eval kills a program (answer + the problem's whole test suite) after `timeout` seconds. Its own default of
+    # 3.0 was sized for the original HumanEval tests and is wrong for HE+: on bs2 the benchmark's reference solutions
+    # of HumanEval/15 and /139 need 4.5 s and 5.6 s, so those two could not pass at all, and correct but slower
+    # answers were killed (2026-12-15, Qwen4 35B: 4 of 19 "failures"). DEFAULT 30 s (owner 2026-12-15); a template
+    # can set `scoring.code_eval_timeout`, which omk_eval exports here and records in summary.json. Scores made
+    # before this date used 3.0.
     res = _compute.compute(
         references=references,
         predictions=predictions,
         k=k,
-        timeout=float(os.environ.get("OMK_CODE_EVAL_TIMEOUT") or 3.0),
+        timeout=float(os.environ.get("OMK_CODE_EVAL_TIMEOUT") or CODE_EVAL_TIMEOUT_DEFAULT),
     )
     return res[0]
 

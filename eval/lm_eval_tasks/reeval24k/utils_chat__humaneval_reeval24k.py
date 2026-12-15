@@ -28,6 +28,7 @@ named `entry_point` is defined exactly once.
 
 from __future__ import annotations
 
+import os
 import re
 
 import evaluate as hf_evaluate
@@ -50,10 +51,13 @@ def pass_at_k(references, predictions, k=None):
         k = [1]
     if isinstance(k, int):
         k = [k]
+    # execution limit: 30 s default (owner 2026-12-15; code_eval's own 3.0 kills correct HE+ answers, see
+    # humaneval_chat/utils_chat.py); OMK_CODE_EVAL_TIMEOUT is exported by omk_eval from scoring.code_eval_timeout
     res = _compute.compute(
         references=references,
         predictions=predictions,
         k=k,
+        timeout=float(os.environ.get("OMK_CODE_EVAL_TIMEOUT") or 30.0),
     )
     return res[0]
 

@@ -843,6 +843,17 @@ def _resolve_hf_tokenizer(tokenizer: str) -> str:
     return tokenizer
 
 
+# Seconds the code scorer lets one program (answer + the problem's test suite) run. HF code_eval's own default is 3.0,
+# sized for the original HumanEval; it kills correct HE+ answers (bs2 2026-12-15: the benchmark's reference solutions
+# of HumanEval/15 and /139 need 4.5 s and 5.6 s). Owner 2026-12-15: 30 s is the default. Scores before that date: 3.0.
+CODE_EVAL_TIMEOUT_DEFAULT = 30.0
+
+
+def _code_eval_timeout(template: dict) -> float:
+    v = (template.get("scoring") or {}).get("code_eval_timeout")
+    return float(v) if v is not None else CODE_EVAL_TIMEOUT_DEFAULT
+
+
 def dispatch_lm_eval(template: dict, model_tag: str, base_url: str,
                      out_dir: Path, tokenizer: str,
                      limit: int | None = None) -> int:
@@ -1004,14 +1015,12 @@ def dispatch_lm_eval(template: dict, model_tag: str, base_url: str,
     # is simply never read).
     os.environ["OMK_THINKING_DB"] = str(
         cache_dir / f"{cache_prefix}_{model_tag}_rank0.db")
-    # Execution limit of the code scorer (lm_eval_tasks/humaneval_chat/utils_chat.py pass_at_k). Only a template's
-    # `scoring.code_eval_timeout` sets it, so the value is part of the recorded template; a stray caller env is dropped.
-    _cet = (template.get("scoring") or {}).get("code_eval_timeout")
-    if _cet is not None:
-        os.environ["OMK_CODE_EVAL_TIMEOUT"] = str(float(_cet))
-        log(f">>> OMK_CODE_EVAL_TIMEOUT {float(_cet):g} s (template scoring.code_eval_timeout; default 3.0)")
-    else:
-        os.environ.pop("OMK_CODE_EVAL_TIMEOUT", None)
+    # Execution limit of the code scorer (lm_eval_tasks/*/utils_chat*.py pass_at_k): the template's
+    # `scoring.code_eval_timeout`, else CODE_EVAL_TIMEOUT_DEFAULT. Always exported (a stray caller env cannot change
+    # it) and always recorded in summary.json.
+    _cet = _code_eval_timeout(template)
+    os.environ["OMK_CODE_EVAL_TIMEOUT"] = str(_cet)
+    log(f">>> OMK_CODE_EVAL_TIMEOUT {_cet:g} s")
     log(f"lm-eval: {' '.join(shlex.quote(c) for c in cmd)}")
     return subprocess.call(cmd)
 
@@ -3178,7 +3187,7 @@ def main() -> None:
         # Resolved sampler (per-model profile overlay). "template_default" means
         # no profile was applied → the template's frozen generation block (greedy
         # anchor unless the template itself declares otherwise).
-        "code_eval_timeout": (template.get("scoring") or {}).get("code_eval_timeout"),
+        "code_eval_timeout": _code_eval_timeout(template),
         "sampler": {
             **(template.get("_sampler_meta") or {
                 "profile": None, "name": "template_default", "source": "template_default"}),
