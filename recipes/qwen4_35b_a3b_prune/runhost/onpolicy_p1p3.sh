@@ -22,7 +22,7 @@ set -u
 D=/mnt/sdc/ml/qwen4; O=$D/onpolicy; mkdir -p $O; L=$O/p1p3.log
 HERE=$(cd "$(dirname "$0")" && pwd)
 M=/mnt/sdc/ml/models/Qwen4-35B-A3B; NAME=qwen4-35b-a3b-bf16; URLS=http://127.0.0.1:8330,http://127.0.0.1:8331
-P=/mnt/sdc/omk-model-optimizer/runs/v6_onpolicy; OMK=${OMK:-/mnt/sdc/omk-model-optimizer/code/omk-qwen4corpus}
+Q=$D/prompts; P=/mnt/sdc/omk-model-optimizer/runs/v6_onpolicy; OMK=${OMK:-/mnt/sdc/omk-model-optimizer/code/omk-qwen4corpus}
 VLLM=${VLLM:-/mnt/sdc/envs/vllm-qwen4/bin/vllm}; PY=/srv/ml/envs/envs/omk-modelopt/bin/python
 SAMPLER='{"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0, "presence_penalty": 0.0, "repetition_penalty": 1.0}'
 export XDG_CACHE_HOME=/mnt/sdc/envs/.cache TMPDIR=/mnt/sdc/envs/.tmp HF_HUB_OFFLINE=1 VLLM_ENGINE_READY_TIMEOUT_S=3600
@@ -71,8 +71,14 @@ gen p1_train $P/prompts.v2.train.jsonl 16 & G1=$!
 gen p3_train $P/prompts.code.train.jsonl 16 & G2=$!
 gen p1_eval $P/prompts.v2.eval.jsonl 4 & G3=$!
 gen p3_eval $P/prompts.code.eval.jsonl 4 & G4=$!
-wait $G1 $G2 $G3 $G4
+# Owner 2026-12-15 12:12 CET: "Add a small corpus of Python in P3" -> 400 train + 20 eval (Magicoder + commitpackft, built by
+# omk_qad.code_prompts --langs python, same seed and source revisions as the other six languages). On the first run these
+# two were started beside the running chain with gen_extra.sh; a rerun skips what is finished (replay lock: one process
+# per capture dir, so a still-running gen_extra makes these exit at once with rc 1 -> wait for it, then rerun).
+gen p3py_train $Q/prompts.code_python.train.jsonl 4 & G5=$!
+gen p3py_eval $Q/prompts.code_python.eval.jsonl 2 & G6=$!
+wait $G1 $G2 $G3 $G4 $G5 $G6
 stop_servers
 [ -e $O/drain ] && { say "CO_DRAINED (resume: ctl.sh resume)"; exit 0; }
-grep -aq "CO_GEN_EXIT .* rc=[1-9]" <(grep -a CO_GEN_EXIT $L | tail -4) && { say "CO_FAIL a generator failed (rerun resumes)"; exit 1; }
+grep -aq "CO_GEN_EXIT .* rc=[1-9]" <(grep -a CO_GEN_EXIT $L | tail -6) && { say "CO_FAIL a generator failed (rerun resumes)"; exit 1; }
 say "CO_DONE p1p3"

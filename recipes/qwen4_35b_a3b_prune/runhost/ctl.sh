@@ -11,7 +11,8 @@ case "${1:-status}" in
     echo "DRAIN_REQUESTED: generators finish their in-flight requests, then the servers stop (CO_DRAINED in $L)";;
   stop) alive || { echo "not running"; exit 0; }
     [ "$(ps -o pgid= -p "$pid" | tr -d ' ')" = "$pid" ] || { echo "pid $pid is not its group leader: not killing"; exit 1; }
-    touch $O/drain; kill -TERM -- -"$pid" && echo "STOPPED group $pid (in-flight requests are re-asked on resume)";;
+    touch $O/drain; kill -TERM -- -"$pid" && echo "STOPPED group $pid (in-flight requests are re-asked on resume)"
+    for c in $O/cap_*; do [ -d "$c" ] && [ -e "$c.lock" ] && echo drain > "$c.control"; done;;  # side generators (gen_extra.sh) exit too
   resume) alive && { echo "already running (pid $pid)"; exit 0; }
     mkdir -p $O
     ( setsid nohup bash $HERE/onpolicy_p1p3.sh > $O/p1p3.nohup 2>&1 < /dev/null & ) > /dev/null 2>&1; echo "RESUMED (log $L)";;
