@@ -1173,8 +1173,13 @@ _L_XL_VARIANTS = {
 def quantize_one(tools: dict, f16_gguf: Path, output_dir: Path,
                  model_name: str, quant: str, imatrix_file: Path = None,
                  threads: int = None, mtp_info: dict = None,
-                 mtp_head_min_type: str = MTP_DEFAULT_HEAD_MIN_TYPE) -> Path:
+                 mtp_head_min_type: str = MTP_DEFAULT_HEAD_MIN_TYPE,
+                 extra_tensor_types: list[str] | None = None) -> Path:
     """Quantize F16 GGUF to a specific quant type. Returns output path.
+
+    `extra_tensor_types` are caller-given `PATTERN=TYPE` overrides (the
+    `--tensor-type` flag). They go FIRST on the llama-quantize command line, so
+    they win over every built-in rule below (first matching override wins).
 
     When `mtp_info` is set and `quant` is in MTP_HEAD_OVERRIDE_TIERS,
     appends `--tensor-type blk.{mtp_block_idx}.={mtp_head_min_type}` so
@@ -1300,6 +1305,15 @@ def quantize_one(tools: dict, f16_gguf: Path, output_dir: Path,
     # _L/_XL variants: keep embed/output at Q8_0 for better quality
     if quant in _L_XL_VARIANTS:
         cmd.extend(["--output-tensor-type", "q8_0", "--token-embedding-type", "q8_0"])
+
+    # Caller-given per-tensor overrides (--tensor-type), ahead of every built-in
+    # rule. For an architecture whose special tensors llama-quantize has no
+    # policy for (Qwen4: the hc_* stream-mixing projections follow the tier type
+    # down to 1 bit, and output_hc_* have no imatrix entry at all).
+    if extra_tensor_types and not is_bonsai2:
+        for tt in extra_tensor_types:
+            cmd.extend(["--tensor-type", tt])
+        print(f"  {quant}: tensor-type overrides — {', '.join(extra_tensor_types)}", flush=True)
 
     # Gemma-4 A4B attention rule: BEFORE any CD map (first matching override
     # wins in llama-quantize), so the four projections never fall to the
@@ -3120,6 +3134,14 @@ def main():
                              "rate. Pass empty string ('') to disable the override and let "
                              "the head follow the body tier. Default Q4_K. Reference: "
                              "froggeric/Qwen3.6-27B-MTP-GGUF + llama.cpp PR #20533.")
+    parser.add_argument("--tensor-type", action="append", default=[], metavar="PATTERN=TYPE",
+                        help="Per-tensor type override handed to llama-quantize ahead of every "
+                             "built-in rule (first match wins). Repeatable. Example for Qwen4: "
+                             "--tensor-type hc_=q8_0 keeps the stream-mixing projections at 8 bit. "
+                             "Applies to every tier of the run; ignored for the Bonsai 2 codecs.")
+    parser.add_argument("--no-base-upload", action="store_true",
+                        help="Do not upload the unquantized base GGUF (BF16/F16) to the HF repo; "
+                             "the tiers and imatrix.dat are still uploaded. The base stays local.")
     parser.add_argument("--no-mtp-detect", action="store_true",
                         help="Disable MTP head detection + post-conversion verification + "
                              "low-bit head override. Use when the model has mtp.* tensors "
@@ -3747,7 +3769,9 @@ def main():
     # on the repo. Without this, a per-tier `--only` rebuild re-pushes ~37 GB on
     # every tier (the F16 lives outside the tier loop, so each fresh invocation
     # re-uploads it). Force a re-upload with OMK_FORCE_BASE_UPLOAD=1.
-    if hf_repo:
+    if hf_repo and args.no_base_upload:
+        print(f"  {precision.upper()} base NOT uploaded (--no-base-upload); kept at {base_gguf}", flush=True)
+    elif hf_repo:
         if os.environ.get("OMK_FORCE_BASE_UPLOAD") != "1" \
                 and _hf_already_has(hf_repo, base_gguf, base_gguf.name):
             print(f"  {precision.upper()} base already on {hf_repo} (sha match) "
@@ -3792,6 +3816,7 @@ def main():
                 imatrix_file=imatrix_file, threads=args.threads,
                 mtp_info=mtp_info,
                 mtp_head_min_type=args.mtp_head_min_type,
+                extra_tensor_types=args.tensor_type,
             )
 
             # Post-build integrity guard for CD-* tiers: refuse to upload a
