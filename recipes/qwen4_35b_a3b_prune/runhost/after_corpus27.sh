@@ -46,6 +46,7 @@ if ! grep -a -q 'AC27_CORPUS_DONE' "$L"; then
       -o "$C/vision_$sp.json" 2>&1 | tail -1 | tee -a "$L"
   done
   python3 "$HERE/../corpus_card.py" --corpus "$C" --vision "$C/vision_eval.json" --vision-train "$C/vision_train.json" \
+    --title "Qwen4-27B-A3B-Coder on-policy corpus (QAD), corpus_27b_v1" \
     $([ -s "$C/card_notes.md" ] && echo --note "$C/card_notes.md") -o "$C/card.md" 2>&1 | tail -1 | tee -a "$L"
   say "AC27_CORPUS_DONE $(grep -a -c '' "$C"/seqs.*.jsonl | sed 's|.*/seqs\.||' | tr '\n' ' ')"
 fi

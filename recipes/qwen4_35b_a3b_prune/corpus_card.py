@@ -45,12 +45,14 @@ def main(argv=None) -> int:
     ap.add_argument("--vision")
     ap.add_argument("--vision-train")
     ap.add_argument("--note", help="a Markdown file appended as 'Notes' (provenance, known weak points)")
+    ap.add_argument("--title", default="Qwen4-35B-A3B on-policy corpus",
+                    help="card heading: name the model that generated the corpus")
     ap.add_argument("-o", "--output", required=True)
     a = ap.parse_args(argv)
     d = Path(a.corpus)
     card = json.loads((d / "card.json").read_text())
     parts = card["parts"]
-    out = ["# Qwen4-35B-A3B on-policy corpus", "", f"Built from `{d}`.", "", "## Replay parts (exact token ids)", "",
+    out = [f"# {a.title}", "", f"Built from `{d}`.", "", "## Replay parts (exact token ids)", "",
            HEAD.format("Part")]
     tot_gen = 0
     for name, p in parts.items():

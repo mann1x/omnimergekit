@@ -1,0 +1,18 @@
+{
+ "p1_eval/math/2f9ebf7c931e": 12250,
+ "p1_eval/multilingual/75e9066c705c": 489,
+ "p1_train/agentic/377c35b27c5a": 1012,
+ "p1_train/agentic/db10599c21bb": 21832,
+ "p1_train/hermes/e1161b02c6e1": 3873,
+ "p1_train/ifchat_v1/5d641a360f72": 16956,
+ "p1_train/ifchat_v1/758d5f1f271d": 5129,
+ "p1_train/ifchat_v1/9de78eb0674c": 3956,
+ "p1_train/ifchat_v2/0837f448f614": 1506,
+ "p1_train/ifchat_v2/106c1e45cd64": 828,
+ "p1_train/ifchat_v2/a6444892b0ea": 3445,
+ "p1_train/ifchat_v2/fb64c0cfec72": 101,
+ "p1_train/multilingual/7f71847f5fd9": 204,
+ "p1_train/opencode/0c8bccc2bebe": 2059,
+ "p3_train/code_csharp/73f310d3cc7d": 7048,
+ "p3_train/code_csharp/de887a49bb1d": 2282
+}
