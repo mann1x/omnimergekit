@@ -88,14 +88,30 @@ dataset's reference answer where there is a short one. A check that the vision p
 
 Three other 192-expert selections have been published for Qwen4-35B-A3B. We applied each published list of kept
 experts to the original BF16 weights and measured it exactly like ours. These rows are **their expert selections on the
-original weights, not their released files**, which may differ in format, quantization or further processing. The
+original weights, not their released files**, which differ in format, quantization, base weights (one is built on an
+abliterated variant) or further processing. The
 held-out data comes from the same kind of sessions our selection was built for, which favours ours on the loss columns;
 the coding benchmarks and the loop screen do not depend on it.
 
 | expert selection | agentic | code | multilingual | images | all | HumanEval+ | MultiPL-E 100 | loops in 3 × 128 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | **this model** | **+0.016** | **+0.029** | **+0.183** | **+0.046** | **+0.158** | 90.2 % | 85.0 % | 1 |
-COMMUNITY_ROWS_PLACEHOLDER
+| [swarmagents](https://huggingface.co/swarmagents/Qwen4-35B-A3B-Bonsai-GGUF) (REAP, 192) | +0.025 | +0.057 | +0.373 | +0.289 | +0.219 | 92.1 % | 85.7 % | 2 |
+| [mchen04](https://huggingface.co/mchen04/Qwen4-35B-A3B-REAP192-8bit-MLX) (REAP, 192) | +0.052 | +0.116 | +0.555 | +0.301 | +0.224 | 92.1 % | 81.7 % | 4 |
+| [yanauto](https://huggingface.co/yanauto/Qwen4-27B-A3B-Heretic-REAP-GGUF) (REAP, 192) | +0.059 | +0.100 | +1.025 | +0.481 | +0.309 | 93.3 % | 82.3 % | 4 |
+| *original, 256 experts* | 0 | 0 | 0 | 0 | 0 | 92.7 % | 86.3 % | 0 |
+
+Read the benchmark columns with care. Problems solved of 464: original 411, swarmagents 408, **this model 403**,
+yanauto 400, mchen04 396: this model is second of the four prunes on the total and the lowest of them on HumanEval+.
+Across the twelve 192-expert selections we ran through these benchmarks (nine candidates of ours and these three),
+HumanEval+ ranged from 90.2 % to 94.5 % with no relation to the held-out loss, so we do not read differences of a few
+problems as a ranking. The loss columns are measured on 3.6M tokens and do separate the selections: against the closest
+other selection this model loses 0.6 times as much on agentic sessions, half as much on code and on multilingual text,
+and a sixth as much on images.
+
+A fourth published selection, [barozp](https://huggingface.co/barozp/Qwen4-29B-A3B-Pruned-GGUF), keeps 205 experts per
+layer (a 29B model, not like-for-like): +0.017 agentic, +0.043 code, +0.170 multilingual, +0.339 images, +0.114 overall;
+not run through the benchmarks.
 
 ## How it was made
 
