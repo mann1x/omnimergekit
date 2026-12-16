@@ -15,10 +15,11 @@ The rows are replaced by their de-quantized values (fake quantization, stored in
 of the model measures the quantized table. Nothing is written to disk.
 
 Used as a patch of qwen4_expert_map.py:  --patch ngram_table_quant.py::SPEC
-SPEC = SCHEME[+had][+white][+refit=SEQS.jsonl[:POSITIONS]]
+SPEC = SCHEME[+g=N][+had][+white][+refit=SEQS.jsonl[:POSITIONS]]
   SCHEME  tern   per-row ternary {-1,0,+1} x one scale per row, the exact least-squares optimum per row
           p5     five levels {-2..2} x one scale per row          q4 / q8   symmetric 4-bit / 8-bit, one scale per row
           zero   the table removed (upper bound)                  none      only the basis change (must be loss-free)
+  g=N     one scale per N consecutive values of a row instead of per row (N divides the row width; default = the row)
 """
 import json
 import math
@@ -140,7 +141,8 @@ def apply(model, spec: str) -> dict:
         raise SystemExit(f"QPATCH_ABORT unknown scheme {scheme!r}")
     had, white = "had" in opts, "white" in opts
     refit = next((o.split("=", 1)[1] for o in opts if o.startswith("refit=")), None)
-    unknown = [o for o in opts if o not in ("had", "white") and not o.startswith("refit=")]
+    grp = next((int(o.split("=", 1)[1]) for o in opts if o.startswith("g=")), 0)
+    unknown = [o for o in opts if o not in ("had", "white") and not o.startswith(("refit=", "g="))]
     if unknown:
         raise SystemExit(f"QPATCH_ABORT unknown options {unknown}")
     ples = [(n, m) for n, m in model.named_modules() if hasattr(m, "ple_embedding") and hasattr(m, "key_proj")]
@@ -169,7 +171,12 @@ def apply(model, spec: str) -> dict:
             lo, hi = e.head_offsets[h], e.head_offsets[h] + e.head_vocab_sizes[h]
             for s in range(lo, hi, step):
                 x = w[s:min(s + step, hi)].to(dev, torch.float32) @ a32
-                q = quantize_rows(x, scheme)
+                if grp and grp != hd:
+                    if hd % grp:
+                        raise SystemExit(f"QPATCH_ABORT g={grp} does not divide the row width {hd}")
+                    q = quantize_rows(x.reshape(-1, grp), scheme).reshape(x.shape)
+                else:
+                    q = quantize_rows(x, scheme)
                 num += float(((q - x) ** 2).sum())
                 den += float((x ** 2).sum())
                 w[s:min(s + step, hi)] = q.to(w.dtype).cpu()
@@ -199,7 +206,7 @@ def apply(model, spec: str) -> dict:
         ple.key_proj.weight.data = (kw.double() @ b.T).to(kw.dtype)
         ple.value_proj.weight.data = (vw.double() @ b.T).to(vw.dtype)
         rows = int(sum(e.head_vocab_sizes))
-        bits = 0.0 if scheme in ("zero", "none") else SCHEMES[scheme][1] + 16 / hd
+        bits = 0.0 if scheme in ("zero", "none") else SCHEMES[scheme][1] + 16 / (grp or hd)
         li = {"layer": name, "rows": rows, "row_dim": hd, "heads": heads, "rel_err_stored_basis": num / max(den, 1e-30),
               "nominal_bits_per_weight": round(bits, 3), "nominal_gib": round(rows * hd * bits / 8 / 2**30, 2),
               "refit": fit, "seconds": round(time.time() - t0)}

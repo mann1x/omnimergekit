@@ -51,7 +51,7 @@ def test_basis_fold_is_loss_free_and_quantizers_order(tmp_path):
     ref_model = _Ple().double()
     ref = ref_model(ids)
     errs = {}
-    for spec in ("none+had+white", "none+had", "q8", "q4", "p5", "tern", "tern+had", "zero"):
+    for spec in ("none+had+white", "none+had", "q8", "q4", "p5", "tern", "tern+g=4", "tern+had", "zero"):
         m = _Ple().double()
         m.load_state_dict(ref_model.state_dict())
         info = nq.apply(m, spec)
@@ -61,6 +61,7 @@ def test_basis_fold_is_loss_free_and_quantizers_order(tmp_path):
         assert torch.equal(m.ple_embedding.ngram_embedding.weight[-3:], ref_model.ple_embedding.ngram_embedding.weight[-3:])
     assert errs["none+had+white"] < 1e-12 and errs["none+had"] < 1e-12      # rows pass through float32
     assert errs["q8"] < errs["q4"] < errs["p5"] < errs["tern"] < errs["zero"] == 1.0
+    assert errs["tern+g=4"] < errs["tern"]                                   # a scale per 4 values beats one per row
 
 
 def test_refit_lowers_the_error_on_other_positions(tmp_path):
