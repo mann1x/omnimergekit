@@ -7,7 +7,7 @@
 #                        gitleaks (blob-less clone, GIT_ASKPASS, no token in URL or config) + e-mail check, then public.
 # Launch detached; drain: kill the pid in $Q/publish/publish.pid (the upload resumes on rerun).
 set -u
-ph=${1:?upload|public}; N=Qwen4-27B-A3B-Coder; NS=ManniX-ITA; Q=/mnt/sdc/ml/qwen4; R=$Q/release/$N; P=$Q/publish; S=$P/$N
+ph=${1:?upload|verify|public}; N=Qwen4-27B-A3B-Coder; NS=ManniX-ITA; Q=/mnt/sdc/ml/qwen4; R=$Q/release/$N; P=$Q/publish; S=$P/$N
 HERE=$(dirname "$(readlink -f "$0")"); RD=$HERE/..; D=$Q/dropmap_v1; L=$P/publish.log
 HF=/srv/ml/envs/envs/omnimergekit/bin/hf; PY=/srv/ml/envs/envs/omnimergekit/bin/python
 mkdir -p "$P"; say() { echo "[$(date -u +%FT%TZ)] $*" >> "$L"; }
@@ -32,7 +32,8 @@ verify() {
 import os, sys
 from huggingface_hub import HfApi
 repo, d = sys.argv[1], sys.argv[2]
-remote = {s.rfilename: s.size for s in HfApi().model_info(repo, files_metadata=True).siblings}
+info = HfApi().model_info(repo, files_metadata=True)
+remote = {s.rfilename: s.size for s in info.siblings}
 local = {}
 for root, dirs, files in os.walk(d):
     dirs[:] = [x for x in dirs if not x.startswith(".")]
@@ -40,11 +41,19 @@ for root, dirs, files in os.walk(d):
         if not f.startswith("."):
             p = os.path.join(root, f); local[os.path.relpath(p, d)] = os.path.getsize(p)
 bad = sorted(k for k, v in local.items() if remote.get(k) != v)
-print(f"verify {repo}: {len(local)} staged, {len(remote)} remote, mismatches {bad[:10]}")
-sys.exit(1 if bad else 0)
+# content: the Hub's sha256 of every large file against the release build's SHA256SUMS
+sums = dict(reversed(l.split(None, 1)) for l in open(os.path.join(d, "SHA256SUMS")).read().splitlines() if l.strip())
+sums = {k.strip().lstrip("*"): v for k, v in sums.items()}
+hub = {s.rfilename: s.lfs.sha256 for s in info.siblings if getattr(s, "lfs", None)}
+wrong = sorted(k for k, v in hub.items() if k in sums and sums[k] != v)
+checked = sum(1 for k in hub if k in sums)
+missing = sorted(k for k in sums if k.endswith(".safetensors") and k not in hub)
+print(f"verify {repo}: {len(local)} staged, {len(remote)} remote, size mismatches {bad[:10]}; sha256 checked {checked}, wrong {wrong[:5]}, weight files without a Hub sha256 {missing[:5]}")
+sys.exit(1 if bad or wrong or missing else 0)
 PYV
 }
 case $ph in
+verify) verify && say "PUB_VERIFIED $NS/$N" || { say "PUB_FAIL verify"; exit 1; };;
 upload)
   say "PUB_START upload recipe $(cut -c1-40 "$HERE/COMMIT" 2>/dev/null)"
   mkdir -p "$S"
@@ -74,5 +83,5 @@ public)
   rm -rf "$G"
   "$PY" -I -c "from huggingface_hub import HfApi; HfApi().update_repo_settings('$NS/$N', private=False)" >> "$L" 2>&1 || { say "PUB_FAIL public"; exit 1; }
   say "PUB_PUBLIC https://huggingface.co/$NS/$N (gitleaks clean)";;
-*) echo "usage: publish.sh upload|public"; exit 2;;
+*) echo "usage: publish.sh upload|verify|public"; exit 2;;
 esac
