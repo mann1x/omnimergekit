@@ -29,8 +29,7 @@ tower and the chat template are the original's.
 | draft (MTP) head | 0.86B | 0.66B (pruned the same way) |
 | BF16 checkpoint | 113.6 GB | **97.1 GB** |
 
-Quantized files: none from us yet. A ternary version is in the works; classic GGUF ladders are left to the usual
-quantizers.
+Quantized files: none from us yet; classic GGUF ladders are left to the usual quantizers.
 
 ## Results
 
@@ -40,7 +39,7 @@ All numbers below are ours, on the BF16 weights, same harness and settings for e
 ### Coding benchmarks and loop screen
 
 vLLM, greedy decoding. HumanEval+ with thinking on (the model's default), MultiPL-E with thinking off; code is executed
-with a 30 s limit per problem. Loop screen: 128 held-out multilingual and chat prompts, thinking on, the card's sampler
+with a 30 s limit per problem. Loop screen: 128 held-out multilingual and chat prompts, thinking on, the original card's sampler
 (temperature 1.0, top-p 0.95, top-k 20), three seeds, up to 12,000 tokens; a loop = the answer ends in a repeating pattern.
 
 | model | HumanEval+ (164) | MultiPL-E 100 (Rust / Java / JS) | loops in 3 × 128 |
@@ -119,8 +118,8 @@ not run through the benchmarks.
    coding sessions: tool-calling conversations, code in seven languages plus Python, multilingual and general chat,
    mathematics, science, and image questions (charts, documents, UI screenshots, web pages, photos, scene text). The exact
    token ids it produced are the corpus, with a held-out split by whole task.
-2. **Expert map.** The corpus was replayed through the model and, for every expert of every layer, the router's gate
-   weight was summed per domain and per kind of token (thinking, answer, tool call).
+2. **Expert map.** The corpus was replayed through the model and, for every expert of every layer, the router's
+   selections and gate weights were accumulated per domain and per kind of token (thinking, answer, tool call).
 3. **Drop map.** Experts are ranked per domain, the ranks are combined as a weighted maximum, and the 64 lowest per layer
    are dropped; the 32 experts per layer that matter most to the unweighted domains are always kept. Weights: agentic
    and code 2.0, multilingual 2.0, chat and images 1.5, tool-calling conversations 1.0, older chat set and mathematics
@@ -145,8 +144,8 @@ thinking off, temperature 0.7, top-p 0.8, top-k 20, presence penalty 1.5.
 ## Limitations
 
 - Science and general-knowledge answers are the designated loss; use the original when those matter.
-- Like the original it can fall into a repeating answer on long multilingual prompts; the prune makes this slightly
-  more likely (1 in 384 screened answers, the original 0 in 384).
+- It can fall into a repeating answer on multilingual prompts: 1 of 384 screened answers did, none of the original's
+  384.
 - Not fine-tuned and not safety-tested beyond the original's own behaviour.
 
 ## Licence and attribution
