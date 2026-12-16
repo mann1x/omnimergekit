@@ -29,7 +29,12 @@ tower and the chat template are the original's.
 | draft (MTP) head | 0.86B | 0.66B (pruned the same way) |
 | BF16 checkpoint | 113.6 GB | **97.1 GB** |
 
-Quantized files: none from us yet; classic GGUF ladders are left to the usual quantizers.
+## Quantized files
+
+| repository | files |
+|---|---|
+| [ManniX-ITA/Qwen4-27B-A3B-Coder-GGUF](https://huggingface.co/ManniX-ITA/Qwen4-27B-A3B-Coder-GGUF) | ours: imatrix GGUF quants, IQ4_XS (26.8 GB), IQ3_M (24.2 GB) and IQ2_M (21.4 GB), with the imatrix they were made with |
+| [mradermacher/Qwen4-27B-A3B-Coder-GGUF](https://huggingface.co/mradermacher/Qwen4-27B-A3B-Coder-GGUF) | static GGUF quants (no imatrix), Q2_K to Q8_0, and the vision projector (`mmproj`) files; thanks to [mradermacher](https://huggingface.co/mradermacher) |
 
 ## Results
 
