@@ -3,14 +3,15 @@
 #   corpus_build.sh [OUT]      default OUT=/mnt/sdc/ml/qwen4/corpus_v1; P2_ONLY=1 rebuilds only the agentic part
 # Replay parts: exact ids from the captures (omk_qad.ids_corpus). P2: PASS runs' request archives, re-rendered with
 # the reference encoding and checked against the server's token counts (omk_qad.ids_trajectory); held-out runs by
+# (CO_DIR / CO_ARM / CO_MODEL, set by corpus27.sh, build another teacher's corpus: corpus27.sh corpus_build.sh OUT)
 # p2_extract.py. Safe to re-run: every step rewrites its own outputs; nothing upstream is modified.
 set -u
 OUT=${1:-/mnt/sdc/ml/qwen4/corpus_v1}
-Q=/mnt/sdc/ml/qwen4; O=$Q/onpolicy; C=/mnt/sdc/omk-model-optimizer/code/omk-qwen4corpus
+Q=/mnt/sdc/ml/qwen4; O=${CO_DIR:-$Q/onpolicy}; C=/mnt/sdc/omk-model-optimizer/code/omk-qwen4corpus
 V6=/mnt/sdc/omk-model-optimizer/runs/v6_onpolicy; PR=$Q/prompts
 HERE=$(dirname "$(readlink -f "$0")")
 PYO=/srv/ml/envs/envs/omk-modelopt/bin/python; PYT=/mnt/sdc/envs/vllm-qwen4/bin/python
-ARM=${ARM:-qwen4-35b-bf16-vllm-onpolicy}
+ARM=${ARM:-${CO_ARM:-qwen4-35b-bf16-vllm-onpolicy}}; MODEL=${CO_MODEL:-/mnt/sdc/ml/models/Qwen4-35B-A3B}
 mkdir -p "$OUT"; L=$OUT/build.log
 say() { echo "[$(date -u +%FT%TZ)] $*" | tee -a "$L"; }
 say "CB_START out=$OUT code=$(cat $C/COMMIT) recipe=$(cat $HERE/COMMIT 2>/dev/null)"
@@ -36,7 +37,7 @@ nice python3 "$HERE/p2_extract.py" --arm "$ARM" --difficulty "$V6/task_difficult
 [ $rc -eq 0 ] || say "CB_WARN p2_extract rc=$rc (see log)"
 for sp in train eval; do
   [ -s "$OUT/p2/runs.$sp.tsv" ] || { say "CB_P2 $sp: no runs listed"; continue; }
-  nice taskset -c 24-31 "$PYT" -I "$C/omk_qad/ids_trajectory.py" --model /mnt/sdc/ml/models/Qwen4-35B-A3B \
+  nice taskset -c 24-31 "$PYT" -I "$C/omk_qad/ids_trajectory.py" --model "$MODEL" \
     --runs "$OUT/p2/runs" --tasks "$OUT/p2/runs.$sp.tsv" --part "p2_$sp" --out "$OUT/seqs.p2_$sp.jsonl" \
     > "$OUT/p2/traj_$sp.log" 2>&1; rc=$?
   [ $rc -eq 0 ] || { say "CB_FAIL ids_trajectory $sp rc=$rc (see $OUT/p2/traj_$sp.log)"; exit 1; }
