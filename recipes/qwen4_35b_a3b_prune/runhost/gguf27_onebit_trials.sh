@@ -8,7 +8,8 @@ G=/mnt/sdc/ml/qwen4/gguf_27b; L=/mnt/sdc/ml/llama.cpp-b12386/build/bin; X=$G/one
 RH=$(cd "$(dirname "$0")" && pwd); THREADS=${THREADS:-16}; CORES=${CORES:-8-23}
 PIN=(--tensor-type hc_=q8_0 --tensor-type 'blk.40.=q4_k')
 # everything that is not a routed-expert matrix: attention, shared expert, SSM mixer, n-gram projections, token embedding
-REST=(--tensor-type attn_=q4_k --tensor-type shexp=q4_k --tensor-type ssm_=q4_k --tensor-type ple_=q4_k --token-embedding-type q4_k)
+# (not --token-embedding-type: llama-quantize applies it to the n-gram table too, whose 128 columns cannot take a K type -> abort)
+REST=(--tensor-type attn_=q4_k --tensor-type shexp=q4_k --tensor-type ssm_=q4_k --tensor-type ple_=q4_k --tensor-type '^token_embd=q4_k')
 say() { echo "[$(date -u +%FT%TZ)] $*"; }
 port=18320
 for trial in "$@"; do
