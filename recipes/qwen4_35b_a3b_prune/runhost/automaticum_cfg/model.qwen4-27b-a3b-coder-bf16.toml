@@ -1,0 +1,8 @@
+# What this model is (030 §4.1), as backup_models described it on 2026-12-16 (bm-926 ternary QAD corpus): our expert prune of
+# Qwen/Qwen4-35B-A3B (64 of 256 routed experts dropped per layer, drop map Uw4_ml20_ws sha256 52ee4e30...315dc9; every kept
+# tensor bit-identical to the original), bf16 safetensors, served by vLLM 0.36.0rc1 on bs2.
+tag = "qwen4-27b-a3b-coder-bf16"
+family = "Qwen 4 MoE"
+size = "27B-A3B"
+variant = "Qwen4-27B-A3B-Coder (192 of 256 experts per layer), bf16, unquantized, served by vLLM (reasoning parser qwen4, tool parser qwen4, tokenizer mode qwen4)"
+notes = "the teacher and on-policy generator of the Qwen4-27B ternary QAD corpus (bm-926)"

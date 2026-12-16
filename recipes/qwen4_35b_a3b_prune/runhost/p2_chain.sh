@@ -8,13 +8,13 @@
 # Drain: ctl.sh drain (flag $O/drain: no new runs, chain exits; the endpoint is paused by ctl.sh so running runs are held).
 # Resume: rerun (ctl.sh resume): not-real attempts are re-queued, keys are unique per task run index. Lines Q4_P2_*.
 set -u -o pipefail
-D=/mnt/sdc/ml/qwen4; O=$D/onpolicy_p2; mkdir -p $O; L=$O/p2.log; HERE=$(cd "$(dirname "$0")" && pwd)
-export AUTOMATICUM_CONFIG=/mnt/sdc/automaticum/config KEY_PREFIX=bm919-p2; A=/mnt/sdc/automaticum/bin/automaticum
-ARM=qwen4-35b-bf16-vllm-onpolicy; POOL=$O/p2_pool.txt; BUDGET_H=${BUDGET_H:-15}; URL=http://127.0.0.1:8331
+D=/mnt/sdc/ml/qwen4; O=${CO_P2_DIR:-$D/onpolicy_p2}; mkdir -p $O; L=$O/p2.log; HERE=$(cd "$(dirname "$0")" && pwd)
+export AUTOMATICUM_CONFIG=/mnt/sdc/automaticum/config KEY_PREFIX=${KEY_PREFIX:-bm919-p2}; A=/mnt/sdc/automaticum/bin/automaticum
+ARM=${CO_ARM:-qwen4-35b-bf16-vllm-onpolicy}; POOL=$O/p2_pool.txt; BUDGET_H=${BUDGET_H:-15}; URL=http://127.0.0.1:$((${CO_PORT_BASE:-8330} + 1))
 ts(){ date -u +%FT%TZ; }; say(){ echo "[$(ts)] $*" >> $L; }
 if [ -s $O/p2.pid ] && kill -0 "$(cat $O/p2.pid)" 2>/dev/null && [ "$(cat $O/p2.pid)" != "$$" ]; then say "Q4_P2_ABORT already running (pid $(cat $O/p2.pid))"; exit 2; fi
 echo $$ > $O/p2.pid; rm -f $O/drain
-grep -q "^$O/p2.pid|" $D/ops_chains.txt 2>/dev/null || echo "$O/p2.pid|setsid nohup bash $HERE/p2_chain.sh|$L" >> $D/ops_chains.txt
+grep -q "^$O/p2.pid|" $D/ops_chains.txt 2>/dev/null || echo "$O/p2.pid|setsid nohup bash $HERE/${CO_WRAP:-}p2_chain.sh|$L" >> $D/ops_chains.txt
 cd /mnt/sdc/automaticum/repo
 [ -s $POOL ] || $A task ls 2>/dev/null | awk '$1 ~ /^train-/ {print $1}' > $POOL
 [ "$(wc -l < $POOL)" = 59 ] || { say "Q4_P2_FAIL pool has $(wc -l < $POOL) tasks, expected 59"; exit 1; }

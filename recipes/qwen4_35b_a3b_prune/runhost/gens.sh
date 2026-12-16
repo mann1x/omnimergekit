@@ -6,8 +6,9 @@
 #                    (P2 uses only :8331) unless $O/keep_gpu0 exists
 # Parts (same prompt files as v6 / the Coder + owner 2026-12-15 12:12: Python and images). 40 + 16 concurrent requests on
 # two servers of 20 sequences each (the rest waits in the servers' queues).
+# CO_* env (set by corpus27.sh) point the same script at another teacher: CO_DIR, CO_P2_DIR, CO_MODEL, CO_NAME, CO_PORT_BASE, CO_ARM, CO_EP.
 set -u
-D=/mnt/sdc/ml/qwen4; O=$D/onpolicy; L=$O/p1p3.log; HERE=$(cd "$(dirname "$0")" && pwd)
+D=/mnt/sdc/ml/qwen4; O=${CO_DIR:-$D/onpolicy}; L=$O/p1p3.log; HERE=$(cd "$(dirname "$0")" && pwd)
 P=/mnt/sdc/omk-model-optimizer/runs/v6_onpolicy; Q=$D/prompts
 PARTS="p1_train|$P/prompts.v2.train.jsonl|16
 p3_train|$P/prompts.code.train.jsonl|16

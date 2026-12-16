@@ -1,0 +1,8 @@
+# bm-926 Qwen4-27B-A3B-Coder on-policy corpus P2 (backup_models, 2026-12-16): the pruned BF16 model on vLLM 0.36.0rc1, bs2 GPU1
+# :8341 (omnimergekit recipes/qwen4_35b_a3b_prune/runhost/corpus27.sh). It listens only on loopback: the daemon listens on
+# base_url's address and forwards to it.
+kind = "openai-compatible"
+base_url = "http://172.17.0.1:8341/v1"
+forward_to = "127.0.0.1:8341"
+host = "blackswan-2"
+capacity = 8

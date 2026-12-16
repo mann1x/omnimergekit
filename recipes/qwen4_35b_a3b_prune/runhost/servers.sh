@@ -5,14 +5,15 @@
 # Their lifetime is separate from the generators (gens.sh) and from P2 (p2_chain.sh): P2 keeps using :8331 after the
 # replay parts are done. Server shape: see docs/plans/plan_bm919_qwen4_onpolicy_corpus.md (plain BF16 teacher: no MTP
 # speculation, default KV dtype, tokenizer mode qwen4, card thinking sampler). Pid files $O/server_gpuN.pid; lines CO_SERVER_*.
+# CO_* env (set by corpus27.sh) point the same script at another teacher: CO_DIR, CO_P2_DIR, CO_MODEL, CO_NAME, CO_PORT_BASE, CO_ARM, CO_EP.
 set -u
-D=/mnt/sdc/ml/qwen4; O=$D/onpolicy; mkdir -p $O; L=$O/p1p3.log
-M=/mnt/sdc/ml/models/Qwen4-35B-A3B; NAME=qwen4-35b-a3b-bf16; VLLM=${VLLM:-/mnt/sdc/envs/vllm-qwen4/bin/vllm}
+D=/mnt/sdc/ml/qwen4; O=${CO_DIR:-$D/onpolicy}; mkdir -p $O; L=$O/p1p3.log; PB=${CO_PORT_BASE:-8330}
+M=${CO_MODEL:-/mnt/sdc/ml/models/Qwen4-35B-A3B}; NAME=${CO_NAME:-qwen4-35b-a3b-bf16}; VLLM=${VLLM:-/mnt/sdc/envs/vllm-qwen4/bin/vllm}
 SAMPLER='{"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0, "presence_penalty": 0.0, "repetition_penalty": 1.0}'
 export XDG_CACHE_HOME=/mnt/sdc/envs/.cache TMPDIR=/mnt/sdc/envs/.tmp HF_HUB_OFFLINE=1 VLLM_ENGINE_READY_TIMEOUT_S=3600
 export CUDA_DEVICE_ORDER=PCI_BUS_ID FLASHINFER_WORKSPACE_BASE=/mnt/sdc/envs/flashinfer_home
 say(){ echo "[$(date -u +%FT%TZ)] $*" >> $L; }
-up(){ curl -sf -m 10 http://127.0.0.1:$((8330 + $1))/v1/models >/dev/null; }
+up(){ curl -sf -m 10 http://127.0.0.1:$((PB + $1))/v1/models >/dev/null; }
 act=${1:-}; shift || true; gpus=${*:-0 1}
 case "$act" in
   start)
@@ -22,7 +23,7 @@ case "$act" in
       [ "$f" -lt 2000 ] || { say "CO_SERVER_ABORT gpu$g busy ${f}MiB"; echo "GPU$g busy"; exit 3; }
       c0=$((g * 8)); c1=$((g * 8 + 7))
       ( CUDA_VISIBLE_DEVICES=$g setsid nohup taskset -c $c0-$c1 $VLLM serve $M --served-model-name $NAME --host 127.0.0.1 \
-          --port $((8330 + g)) --dtype bfloat16 --trust-remote-code --max-model-len 65536 --max-num-seqs 20 \
+          --port $((PB + g)) --dtype bfloat16 --trust-remote-code --max-model-len 65536 --max-num-seqs 20 \
           --enable-prefix-caching --gpu-memory-utilization 0.92 --disable-flashinfer-autotune \
           --reasoning-parser qwen4 --enable-auto-tool-choice --tool-call-parser qwen4 \
           --override-generation-config "$SAMPLER" >> $O/vllm_gpu$g.log 2>&1 < /dev/null & echo $! > $O/server_gpu$g.pid ) > /dev/null 2>&1
@@ -37,7 +38,7 @@ case "$act" in
   stop)
     for g in $gpus; do
       p=$(cat $O/server_gpu$g.pid 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null || { echo "gpu$g server not running"; continue; }
-      case "$(ps -o args= -p "$p")" in *"vllm serve"*"--port $((8330 + g))"*) ;; *) echo "pid $p is not the gpu$g vLLM: not killing"; continue;; esac
+      case "$(ps -o args= -p "$p")" in *"vllm serve"*"--port $((PB + g))"*) ;; *) echo "pid $p is not the gpu$g vLLM: not killing"; continue;; esac
       kill -TERM "$p"; for i in $(seq 1 60); do kill -0 "$p" 2>/dev/null || break; sleep 2; done
       kill -0 "$p" 2>/dev/null && { echo "gpu$g server pid $p did not exit"; exit 1; }
       say "CO_SERVER_STOPPED gpu$g"
