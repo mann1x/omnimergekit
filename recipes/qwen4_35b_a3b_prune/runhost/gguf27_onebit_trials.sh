@@ -10,6 +10,10 @@ PIN=(--tensor-type hc_=q8_0 --tensor-type 'blk.40.=q4_k')
 # everything that is not a routed-expert matrix: attention, shared expert, SSM mixer, n-gram projections, token embedding
 # (not --token-embedding-type: llama-quantize applies it to the n-gram table too, whose 128 columns cannot take a K type -> abort)
 REST=(--tensor-type attn_=q4_k --tensor-type shexp=q4_k --tensor-type ssm_=q4_k --tensor-type ple_=q4_k --tensor-type '^token_embd=q4_k')
+# bm-931 (2026-12-17): the pattern of Unsloth's UD low-bit files of the unpruned 35B, which score klk 0.15-0.20 against OUR
+# 27B teacher where our plain IQ2_M scores 0.31: routed experts low, every always-on tensor high (theirs: attention and
+# SSM output Q6_K, shared experts Q8_0). llama-quantize's own IQ2 mix puts those at IQ2_S / IQ3_S.
+HIGH=(--tensor-type attn_=q6_k --tensor-type shexp=q8_0 --tensor-type ssm_=q6_k --tensor-type ple_=q6_k --tensor-type '^token_embd=q6_k')
 say() { echo "[$(date -u +%FT%TZ)] $*"; }
 port=18320
 for trial in "$@"; do
@@ -21,6 +25,8 @@ for trial in "$@"; do
     iq2xxs)               args=("${PIN[@]}"); type=IQ2_XXS ;;                                              # plain IQ2_XXS (2.06 bpw experts)
     iq2xxs_rest_q4k)      args=("${PIN[@]}" "${REST[@]}"); type=IQ2_XXS ;;
     iq2xs)                args=("${PIN[@]}"); type=IQ2_XS ;;
+    iq2xxs_rest_q6k)      args=("${PIN[@]}" "${HIGH[@]}"); type=IQ2_XXS ;;                                 # experts 2.06 bpw, always-on tensors high
+    iq2m_rest_q6k)        args=("${PIN[@]}" "${HIGH[@]}"); type=IQ2_M ;;                                   # the published IQ2_M's experts, always-on tensors high
     *) say "TRIAL_FAIL $trial unknown"; continue ;;
   esac
   if [ ! -s $out ]; then
