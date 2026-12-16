@@ -23,7 +23,8 @@ scored() { python3 -c "import json,glob,sys;f=sorted(glob.glob(sys.argv[1]+'/**/
 todo=(); for t in "${T[@]}"; do scored "$O/$t" && say "CAN_SKIP $N $t $(score "$O/$t")" || todo+=("$t"); done
 need_ls=0; [ "${LOOPSCREEN:-1}" = 1 ] && ! grep -q '"scored": 128' "$O/loopscreen/summary.json" 2>/dev/null && need_ls=1
 for so in ${LOOP_SEEDS:-}; do grep -q '"scored": 128' "$O/loopscreen_s$so/summary.json" 2>/dev/null || need_ls=2; done
-[ ${#todo[@]} -gt 0 ] || [ $need_ls != 0 ] || { say "CAN_DONE $N (nothing to do)"; exit 0; }
+need_vis=0; [ "${VISION:-0}" = 1 ] && [ ! -s "$O/vision_eval.json" ] && need_vis=1
+[ ${#todo[@]} -gt 0 ] || [ $need_ls != 0 ] || [ $need_vis = 1 ] || { say "CAN_DONE $N (nothing to do)"; exit 0; }
 used=$(nvidia-smi --id="$G" --query-gpu=memory.used --format=csv,noheader,nounits); [ "$used" -lt 2000 ] || { say "CAN_ABORT gpu$G busy ${used}MiB"; exit 3; }
 c0=$((G * 8)); c1=$((G * 8 + 7))
 e0=$((16 + G * 4)); e1=$((19 + G * 4))   # eval tools and scorer on their own cores, beside the server's
@@ -69,4 +70,20 @@ for so in ${LOOP_SEEDS:-}; do
     --prompts /mnt/sdc/omk-model-optimizer/runs/v6_onpolicy/prompts.v2.eval.jsonl --out "$O/loopscreen_s$so" > "$O/loopscreen_s$so.log" 2>&1
   say "CAN_LOOPS $N seed+$so $(tail -1 "$O/loopscreen_s$so.log" | cut -c1-200)"
 done
+# VISION=1: the 48 held-out image prompts (6 kinds) answered on the same server with the generator and sampler of the
+# corpus (thinking as the server default, card sampler), scored by image_score.py like the stock model's answers
+# ($Q/vision_check/base35b_eval.json). A sanity check that the vision path still answers, not a benchmark (8 rows a kind).
+if [ $need_vis = 1 ]; then
+  OMKQ=${OMKQ:-/mnt/sdc/omk-model-optimizer/code/omk-qwen4corpus}
+  ( cd "$OMKQ" && taskset -c $e0-$e1 /srv/ml/envs/envs/omk-modelopt/bin/python -m omk_qad.replay generate \
+      --prompts $Q/prompts/prompts.image.eval.jsonl --url http://127.0.0.1:$PORT --model "$N" --out "$O/vision_cap" \
+      --max-tokens 24576 --parallel 4 --extra-body '{"return_token_ids": true}' \
+      --sampler-override '{"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0, "presence_penalty": 0.0, "repetition_penalty": 1.0}' ) > "$O/vision_gen.log" 2>&1
+  python3 -I "$HERE/../image_score.py" --cap "$O/vision_cap" --rowmap $Q/prompts/prompts.image.train.rowmap.jsonl --split eval \
+    -o "$O/vision_eval.json" > "$O/vision_score.log" 2>&1
+  say "CAN_VISION $N $(python3 -I -c "
+import json, sys
+d = json.load(open(sys.argv[1]))['kinds']
+print(' '.join(f\"{k} {v['found']}/{v['rows']}\" if v['scored'] else f\"{k} answered {v['answered']}/{v['rows']}\" for k, v in d.items()))" "$O/vision_eval.json" 2>&1 | tail -1 | cut -c1-200)"
+fi
 stop; say "CAN_DONE $N"
