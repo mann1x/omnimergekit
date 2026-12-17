@@ -9,6 +9,9 @@
 set -u
 ph=${1:?upload|verify|public}; N=Qwen4-27B-A3B-Coder; NS=ManniX-ITA; Q=/mnt/sdc/ml/qwen4; R=$Q/release/$N; P=$Q/publish; S=$P/$N
 HERE=$(dirname "$(readlink -f "$0")"); RD=$HERE/..; D=$Q/dropmap_v1; L=$P/publish.log
+# The release dir holds the Razor selection since 2026-12-17 (bm-932): its maps go to maps/razor/, the first round's stay
+# in maps/; the canary of the released weights is the candidate's own run (CN), copied under the repo name.
+RZ=$Q/dropmap_razor; RZN=${RZN:-Rzab_refill_tot}; CN=${CN:-$RZN}
 HF=/srv/ml/envs/envs/omnimergekit/bin/hf; PY=/srv/ml/envs/envs/omnimergekit/bin/python
 mkdir -p "$P"; say() { echo "[$(date -u +%FT%TZ)] $*" >> "$L"; }
 echo $$ > $P/publish.pid
@@ -21,10 +24,18 @@ stage_small() {   # card, maps and evaluation records: copied (small), refreshed
   cp "$D/competence_cats_ws.json" "$D/eval/nll_table.json" "$D/eval/nll_table.txt" "$S/maps/"
   for d in "$D"/eval/*/shard_0; do n=$(basename "$(dirname "$d")"); case $n in X_*) continue;; esac   # the scored candidates of ours
     cp "$D/$n.json" "$S/maps/drop_maps/"; cp "$D/$n.json.provenance.json" "$S/maps/drop_maps/" 2>/dev/null; done
-  python3 -I "$RD/canary_check.py" "$Q/canary" stock35b "$N" X_swarm_reap192 X_mchen04_reap192_m X_yanauto_rsum192_m > "$S/maps/canary/summary.txt" 2>&1
-  for n in stock35b "$N"; do for t in humanevalplus_full_think multipl_e_100; do
-    f=$(ls "$Q/canary/$n/$t"/*/*/summary.json 2>/dev/null | head -1); [ -n "$f" ] && cp "$f" "$S/maps/canary/$n.$t.summary.json"; done; done
-  cp "$Q/canary/$N/vision_eval.json" "$S/maps/canary/$N.vision_eval.json" 2>/dev/null
+  cmp -s "$R/drop_map.json" "$RZ/$RZN.json" || { say "PUB_ABORT $R/drop_map.json is not $RZ/$RZN.json"; return 1; }
+  mkdir -p "$S/maps/razor/drop_maps"
+  cp "$RZ/competence_ab_${RZN#Rzab_}.json" "$RZ/eval/nll_table.json" "$RZ/eval/nll_table.txt" "$RZ/overlap.txt" "$S/maps/razor/"
+  for d in "$RZ"/eval/*/shard_0; do n=$(basename "$(dirname "$d")")
+    cp "$RZ/$n.json" "$S/maps/razor/drop_maps/"; cp "$RZ/$n.json.provenance.json" "$S/maps/razor/drop_maps/" 2>/dev/null; done
+  python3 -I "$RD/canary_check.py" "$Q/canary" stock35b "$CN" Qwen4-27B-A3B-Coder X_swarm_reap192 X_mchen04_reap192_m X_yanauto_rsum192_m > "$S/maps/canary/summary.txt" 2>&1
+  for t in humanevalplus_full_think multipl_e_100; do   # released model = $CN's run; first_selection = the 12-16 release
+    for nn in "stock35b:stock35b" "$CN:$N" "Qwen4-27B-A3B-Coder:first_selection"; do
+      f=$(ls "$Q/canary/${nn%%:*}/$t"/*/*/summary.json 2>/dev/null | head -1); [ -n "$f" ] && cp "$f" "$S/maps/canary/${nn#*:}.$t.summary.json"; done; done
+  [ -s "$Q/canary/$CN/vision_eval.json" ] || { say "PUB_ABORT no vision check for $CN"; return 1; }
+  cp "$Q/canary/$CN/vision_eval.json" "$S/maps/canary/$N.vision_eval.json"
+  cp "$Q/canary/Qwen4-27B-A3B-Coder/vision_eval.json" "$S/maps/canary/first_selection.vision_eval.json" 2>/dev/null
   cp "$Q/vision_check/base35b_eval.json" "$S/maps/canary/stock35b.vision_eval.json" 2>/dev/null
 }
 verify() {
@@ -58,7 +69,7 @@ upload)
   say "PUB_START upload recipe $(cut -c1-40 "$HERE/COMMIT" 2>/dev/null)"
   mkdir -p "$S"
   ( cd "$R" && find . -type f ! -name BUILD_DONE -print0 | while IFS= read -r -d '' f; do mkdir -p "$S/$(dirname "$f")"; ln -f "$f" "$S/$f"; done )
-  stage_small
+  stage_small || exit 1
   say "PUB_STAGED $(find "$S" -type f -not -path '*/.cache/*' | wc -l) files $(du -sh --apparent-size "$S" | cut -f1)"
   "$HF" repo create "$NS/$N" --repo-type model --private --exist-ok >> "$L" 2>&1 || { say "PUB_FAIL create"; exit 1; }
   taskset -c 24-31 "$HF" upload-large-folder "$NS/$N" "$S" --repo-type model --num-workers 6 > "$P/upload.log" 2>&1 || { say "PUB_FAIL upload (rerun resumes)"; exit 1; }
@@ -67,7 +78,7 @@ upload)
 public)
   say "PUB_START public recipe $(cut -c1-40 "$HERE/COMMIT" 2>/dev/null)"
   grep -q "PLACEHOLDER" "$RD/release/README.md" && { say "PUB_ABORT the card still holds a PLACEHOLDER"; exit 1; }
-  stage_small
+  stage_small || exit 1
   "$HF" upload "$NS/$N" "$S/README.md" README.md --repo-type model --commit-message "Model card" >> "$P/upload_small.log" 2>&1 \
     && "$HF" upload "$NS/$N" "$S/maps" maps --repo-type model --commit-message "Expert maps, drop maps, evaluation records" >> "$P/upload_small.log" 2>&1 \
     || { say "PUB_FAIL card/maps upload"; exit 1; }
