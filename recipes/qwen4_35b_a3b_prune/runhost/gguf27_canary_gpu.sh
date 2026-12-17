@@ -5,6 +5,8 @@
 # BF16 numbers on the model card). THINK=0 = template humanevalplus_full with --reasoning off, the basis of
 # gguf27_canary_cpu.sh, so a file scored there can be cross-checked here.
 #   gguf27_canary_gpu.sh NAME GGUF GPU PORT [LIMIT]       MPE=0: HE+ only (default: HE+ then MultiPL-E 100)
+# SRV_EXTRA: extra llama-server arguments, e.g. "-ot per_layer_token_embd=CPU" for the BF16 file (96 GB: its n-gram
+# table stays on the host so the rest fits one 96 GB card).
 # Host paths come from the environment (defaults = solidpc): LC llama.cpp tree, REPO omnimergekit, PYO eval python,
 # META model directory holding tokenizer-compat, OUT results root, LMEVAL directory holding the lm_eval package to
 # import (a copy of the one in bs2's eval environment, so both hosts score with the same lm-eval; empty = the env's own).
@@ -31,7 +33,7 @@ score() { python3 -I -c "import json,glob,sys;f=sorted(glob.glob(sys.argv[1]+'/*
 used=$(nvidia-smi --id="$G" --query-gpu=memory.used --format=csv,noheader,nounits); [ "${used:-99999}" -lt 2000 ] || { say "CANG_ABORT $N gpu$G busy ${used} MiB"; exit 3; }
 lmv=$("${EVENV[@]}" "$PYO" -c "import lm_eval; print(lm_eval.__version__, lm_eval.__file__)" 2>&1 | tail -n 1)
 ( CUDA_VISIBLE_DEVICES=$G setsid nohup "$LC/build/bin/llama-server" -m "$F" --host 127.0.0.1 --port "$PORT" -c "$CTX" --parallel "$SLOTS" \
-    -ngl 99 -t "$THREADS" --no-warmup --jinja "${RS[@]}" --alias "$N" >> "$O/server.$T.log" 2>&1 < /dev/null & echo $! > "$O/server.pid" )
+    -ngl 99 -t "$THREADS" --no-warmup --jinja "${RS[@]}" ${SRV_EXTRA:-} --alias "$N" >> "$O/server.$T.log" 2>&1 < /dev/null & echo $! > "$O/server.pid" )
 sleep 2; spid=$(cat "$O/server.pid")
 stop() { kill -TERM "$spid" 2>/dev/null; for _ in $(seq 1 30); do kill -0 "$spid" 2>/dev/null || break; sleep 2; done; }
 for _ in $(seq 1 240); do curl -s -m 5 "http://127.0.0.1:$PORT/health" 2>/dev/null | grep -q '"status":"ok"' && break
