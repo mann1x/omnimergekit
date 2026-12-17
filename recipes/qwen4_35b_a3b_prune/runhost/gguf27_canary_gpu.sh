@@ -49,10 +49,13 @@ X=(); [ "$LIMIT" != 0 ] && X=(--limit "$LIMIT")
 # MPE=1 (default; owner 2026-12-17 "score for each HE+ and MPE"): MultiPL-E 100 on the same server after HE+, thinking
 # off per request (chat_template_kwargs reasoning_effort off, answers capped at 1,024 tokens) exactly as canary.sh sends
 # it to the BF16 vLLM server, so the GGUF and BF16 numbers share one basis.
+# enable_thinking false as well: llama-server started with thinking on (HE+) passes enable_thinking=true to the template,
+# and the Qwen4 template refuses that next to reasoning_effort off ("Conflicting thinking settings", HTTP 500 on every
+# request; 2026-12-17 Razor canaries).
 for TT in $T ${MPE_TEMPLATE:-multipl_e_100}; do
   [ "$TT" != "$T" ] && [ "${MPE:-1}" != 1 ] && continue
   R=$O/$TT; [ "$LIMIT" != 0 ] && R=$O/${TT}_limit$LIMIT
-  MX=(); case "$TT" in multipl_e*) MX=(--metadata 'backend_args.chat_template_kwargs={"reasoning_effort": "off"}');; esac
+  MX=(); case "$TT" in multipl_e*) MX=(--metadata 'backend_args.chat_template_kwargs={"reasoning_effort": "off", "enable_thinking": false}');; esac
   ( cd "$REPO/eval" && "${EVENV[@]}" "$PYO" omk_eval.py --model "$META" --tokenizer "$META/tokenizer-compat" --served-name "$N" --template $TT \
       --backend llama --no-server --port "$PORT" --results-dir "$R" "${X[@]}" "${MX[@]}" ) > "$R.log" 2>&1 \
     && say "CANG_OK $N $TT limit $LIMIT $(score "$R")" || say "CANG_FAIL $N $TT $(tail -n 1 "$R.log" | cut -c1-200)"
