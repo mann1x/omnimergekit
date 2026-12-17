@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 STEM = "Qwen4-27B-A3B-Coder"
-CLASS = {"IQ1_M": "1-bit", "IQ2_M": "2-bit", "IQ3_M": "3-bit", "IQ4_XS": "4-bit"}
+CLASS = {"IQ1_M": "1-bit", "IQ2_XXS": "2-bit", "IQ2_M": "2-bit", "IQ3_M": "3-bit", "IQ4_XS": "4-bit"}
 CORPUS_SHA = "7bdcf12b8bb3ea09dced71e78aa7ebd8da16f67a3ee032a02198d940fe929408"
 # the tensors that run on every token (the draft block blk.40 aside): what the protected recipe keeps at 6 / 8 bit
 ALWAYS = (("attention", r"blk\.(?!40\.)\d+\.attn_(q|k|v|output|qkv_gate)\.weight"),
@@ -111,7 +111,7 @@ def main():
                 f"the layer mean (our gate allows {worst.group(2)}%).")
     xc = json.loads((d / "crosscheck" / "bf16_vs_q8_first800.json").read_text())
     f1 = facts[tiers[0]]
-    count = {1: "One", 2: "Two", 3: "Three", 4: "Four"}[len(tiers)]
+    count = {1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five"}[len(tiers)]
     note = f"\n{a.note}\n" if a.note else ""
     table_gb = f1["table"][1] / 1e9
     sums = "\n".join(f"{facts[t]['sha']}  {STEM}-{t}.gguf" for t in tiers)
@@ -120,7 +120,8 @@ def main():
         kept = [f"{g} ({' / '.join(x.lower() for x in facts[tiers[0]]['always'][g])})" for g, _ in ALWAYS]
         if any(facts[t]["always"] != facts[tiers[0]]["always"] for t in tiers):
             raise SystemExit("CARD_ABORT the always-on tensors differ between the tiers")
-        intro = (f"{count} llama.cpp importance-matrix quants, one per bit class. The tier names the type of the routed experts; "
+        per_class = ", one per bit class" if len({CLASS[t] for t in tiers}) == len(tiers) else ""
+        intro = (f"{count} llama.cpp importance-matrix quants{per_class}. The tier names the type of the routed experts; "
                  "the tensors that run on every token are kept at 6 or 8 bit.")
         heads = ", ".join(f"{t}: {facts[t]['head'].lower()}" for t in tiers)
         others = (f"- **Everything that runs on every token is 6- or 8-bit in every file:** {', '.join(kept[:-1])} and {kept[-1]}.\n"
@@ -136,14 +137,16 @@ def main():
     if a.fidelity:
         fd = json.loads(Path(a.fidelity).read_text())
         b = fd["basis"]
-        frows, both = [], all("plain" in fd["tiers"][t] for t in tiers)
+        frows, both = [], any("plain" in fd["tiers"][t] for t in tiers)
         for t in tiers:
             v = fd["tiers"][t]
             if v["protected"]["gguf_bytes"] != facts[t]["size"]:
                 raise SystemExit(f"CARD_ABORT {t}: the scored file ({v['protected']['gguf_bytes']} B) is not the file in --dir")
             row = f"| `{STEM}-{t}.gguf` | {facts[t]['size'] / 1e9:.2f} GB | {v['protected']['klk']:.3f} | {100 * v['protected']['top1']:.1f}% |"
-            if both:
+            if both and "plain" in v:
                 row += f" {v['plain']['gguf_bytes'] / 1e9:.2f} GB | {v['plain']['klk']:.3f} | {100 * v['plain']['top1']:.1f}% |"
+            elif both:
+                row += " not in it | | |"
             frows.append(row)
         head = "| file | size | KL | top-1 |" + (" first release: size | KL | top-1 |" if both else "")
         sep = "|---|---:|---:|---:|" + ("---:|---:|---:|" if both else "")
