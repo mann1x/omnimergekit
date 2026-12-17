@@ -5,7 +5,8 @@
 
 Every number in the card is read from an artifact in --dir: file sizes and sha256 sidecars, the per-tensor types and
 the quantize.imatrix.* metadata inside each GGUF, imatrix.gguf (chunk count), imatrix.coverage.txt (coverage gate),
-ladder_build.log (sanity check) and ladder_probe_<tier>.log (termination probe), crosscheck/*.json.
+ladder_build.log (sanity check) and ladder_probe_<tier>.log (termination probe), crosscheck/*.json, and --fidelity
+(gguf27_fidelity.py: KL / top-1 against the BF16 model; refused unless its protected arm is the file in --dir, by size).
 """
 import argparse
 import collections
@@ -17,6 +18,14 @@ from pathlib import Path
 STEM = "Qwen4-27B-A3B-Coder"
 CLASS = {"IQ1_M": "1-bit", "IQ2_M": "2-bit", "IQ3_M": "3-bit", "IQ4_XS": "4-bit"}
 CORPUS_SHA = "7bdcf12b8bb3ea09dced71e78aa7ebd8da16f67a3ee032a02198d940fe929408"
+# the tensors that run on every token (the draft block blk.40 aside): what the protected recipe keeps at 6 / 8 bit
+ALWAYS = (("attention", r"blk\.(?!40\.)\d+\.attn_(q|k|v|output|qkv_gate)\.weight"),
+          ("the state-space mixer", r"blk\.(?!40\.)\d+\.ssm_(out|beta_alpha)\.weight"),
+          ("the shared experts", r"blk\.(?!40\.)\d+\.ffn_(up|gate|down)_shexp\.weight"),
+          ("the n-gram lookup projections", r"blk\.(?!40\.)\d+\.ple_(key|value)\.weight"),
+          ("the token embedding", r"token_embd\.weight"))
+RULES = "--tensor-type hc_=q8_0 --tensor-type blk.40.=q4_k"
+PROTECT = " --tensor-type attn_=q6_k --tensor-type shexp=q8_0 --tensor-type ssm_=q6_k --tensor-type ple_=q6_k --tensor-type ^token_embd=q6_k"
 
 
 def kv(reader, key):
@@ -30,8 +39,9 @@ def kv(reader, key):
 def tier_facts(path, gguf):
     r = gguf.GGUFReader(str(path))
     types = collections.Counter()
-    table = hc = draft = None
+    table = hc = draft = head = None
     weights = 0
+    always = {g: set() for g, _ in ALWAYS}
     for t in r.tensors:
         n = int(t.n_elements)
         weights += n
@@ -44,7 +54,13 @@ def tier_facts(path, gguf):
             draft = ty
         elif re.match(r"blk\.\d+\.ffn_(up|gate|down)_exps\.weight", name):
             types[ty] += 1
+        elif name == "output.weight":
+            head = ty
+        for g, pat in ALWAYS:
+            if re.fullmatch(pat, name):
+                always[g].add(ty)
     return {"size": path.stat().st_size, "weights": weights, "experts": dict(types), "table": table, "hc": hc, "draft": draft,
+            "head": head, "always": {g: sorted(v) for g, v in always.items()},
             "imatrix_file": kv(r, "quantize.imatrix.file"), "imatrix_entries": kv(r, "quantize.imatrix.entries_count"),
             "imatrix_chunks": kv(r, "quantize.imatrix.chunks_count")}
 
@@ -58,6 +74,8 @@ def main():
     ap.add_argument("--engine", default="b12386 (commit c6c0ec6d5)")
     ap.add_argument("--tiers", default=",".join(CLASS), help="published tiers, in table order")
     ap.add_argument("--note", default="", help="extra paragraph under the file table (e.g. a tier that was withheld)")
+    ap.add_argument("--fidelity", default="", help="gguf27_fidelity.py output: adds the KL / top-1 table")
+    ap.add_argument("--first-release", default="", help="Hub revision + date of the plain files, e.g. ab06f687@2026-12-16")
     a = ap.parse_args()
     sys.path.insert(0, a.gguf_py)
     import gguf
@@ -97,6 +115,58 @@ def main():
     note = f"\n{a.note}\n" if a.note else ""
     table_gb = f1["table"][1] / 1e9
     sums = "\n".join(f"{facts[t]['sha']}  {STEM}-{t}.gguf" for t in tiers)
+    protected = all(set(v) <= {"Q6_K", "Q8_0"} and v for t in tiers for v in facts[t]["always"].values())
+    if protected:
+        kept = [f"{g} ({' / '.join(x.lower() for x in facts[tiers[0]]['always'][g])})" for g, _ in ALWAYS]
+        if any(facts[t]["always"] != facts[tiers[0]]["always"] for t in tiers):
+            raise SystemExit("CARD_ABORT the always-on tensors differ between the tiers")
+        intro = (f"{count} llama.cpp importance-matrix quants, one per bit class. The tier names the type of the routed experts; "
+                 "the tensors that run on every token are kept at 6 or 8 bit.")
+        heads = ", ".join(f"{t}: {facts[t]['head'].lower()}" for t in tiers)
+        others = (f"- **Everything that runs on every token is 6- or 8-bit in every file:** {', '.join(kept[:-1])} and {kept[-1]}.\n"
+                  "  llama-quantize's own mix for a tier gives these the tier's low types. A routed expert runs only when the router\n"
+                  "  picks it (8 of 192 per token); these tensors run on every token, so only the routed experts take the tier's type.\n"
+                  f"- The output head follows llama-quantize's rule for the tier ({heads}).")
+        rules = RULES + PROTECT
+    else:
+        intro = f"{count} plain llama.cpp importance-matrix quants, one per bit class, evenly spaced in file size."
+        others = "- Every other tensor follows llama-quantize's own rules for the tier."
+        rules = RULES
+    fidelity = ""
+    if a.fidelity:
+        fd = json.loads(Path(a.fidelity).read_text())
+        b = fd["basis"]
+        frows, both = [], all("plain" in fd["tiers"][t] for t in tiers)
+        for t in tiers:
+            v = fd["tiers"][t]
+            if v["protected"]["gguf_bytes"] != facts[t]["size"]:
+                raise SystemExit(f"CARD_ABORT {t}: the scored file ({v['protected']['gguf_bytes']} B) is not the file in --dir")
+            row = f"| `{STEM}-{t}.gguf` | {facts[t]['size'] / 1e9:.2f} GB | {v['protected']['klk']:.3f} | {100 * v['protected']['top1']:.1f}% |"
+            if both:
+                row += f" {v['plain']['gguf_bytes'] / 1e9:.2f} GB | {v['plain']['klk']:.3f} | {100 * v['plain']['top1']:.1f}% |"
+            frows.append(row)
+        head = "| file | size | KL | top-1 |" + (" first release: size | KL | top-1 |" if both else "")
+        sep = "|---|---:|---:|---:|" + ("---:|---:|---:|" if both else "")
+        first = ""
+        if both:
+            rev, _, day = a.first_release.partition("@")
+            if not rev or not day:
+                raise SystemExit("CARD_ABORT --first-release REV@DATE is needed with a plain arm in --fidelity")
+            first = (f"\n\nThe files first uploaded here on {day} (repository revision `{rev}`) used llama-quantize's own mix for the\n"
+                     "always-on tensors too. They were replaced under the same names; the right half of the table is those files.")
+        fidelity = f"""## Fidelity to the BF16 weights
+
+KL divergence of each file's next-token distribution from the BF16 model's (lower is better), and how often its most
+likely token is the BF16 model's. Measured with llama.cpp {a.engine} on {b['rows']} of our {b['eval_rows']} held-out
+evaluation windows of {b['window']:,} tokens: {b['positions']:,} positions where the model produces its own output
+(reasoning, answers, tool calls). KL is taken over the BF16 model's {b['teacher_topk']} most likely tokens plus one bin
+for the rest, which makes it a lower bound of the full KL.
+
+{head}
+{sep}
+{chr(10).join(frows)}{first}
+
+"""
     card = f"""---
 license: apache-2.0
 license_link: https://www.apache.org/licenses/LICENSE-2.0
@@ -113,8 +183,7 @@ tags: [gguf, imatrix, qwen4, qwen4_moe, moe, pruned, expert-pruning, agentic-cod
 GGUF quantizations of [ManniX-ITA/{STEM}](https://huggingface.co/ManniX-ITA/{STEM}): Qwen4-35B-A3B with 64 of its
 256 routed experts removed in every layer (192 kept), chosen to keep agentic tool use and coding first.
 
-{count} plain llama.cpp importance-matrix quants, one per bit class, evenly spaced in file size. Text only: there is no
-vision projector file here.
+{intro} Text only: there is no vision projector file here.
 
 | file | class | size | bits per weight | routed experts | sanity check | termination probe |
 |---|---|---:|---:|---|---|---|
@@ -133,9 +202,9 @@ vision projector file here.
   them the tier's type, down to 1 bit.
 - **The draft (MTP) block is {f1['draft']} in every file.** It does not run during calibration, so the importance
   matrix has no data for it.
-- Every other tensor follows llama-quantize's own rules for the tier.
+{others}
 
-## Importance matrix
+{fidelity}## Importance matrix
 
 [`imatrix.gguf`](imatrix.gguf) holds the statistics with per-expert counts; [`imatrix.dat`](imatrix.dat) is the same
 statistics in the legacy format and is the file the quantizer read (see `quantize.imatrix.*` in each file's metadata:
@@ -155,8 +224,8 @@ statistics in the legacy format and is the file the quantizer read (see `quantiz
 
 Each file was loaded with llama.cpp {a.engine} on CPU and passed the two checks in the table: the sanity check of
 `quantize_gguf.py` (three factual questions, thinking on) and a termination probe (five short prompts, thinking off, each
-must end on its own). **No benchmark has been run on these files.** The numbers on the
-[model card](https://huggingface.co/ManniX-ITA/{STEM}) are for the BF16 weights.
+must end on its own). The benchmark numbers on the [model card](https://huggingface.co/ManniX-ITA/{STEM}) are for the
+BF16 weights.
 
 ## Use
 
@@ -173,7 +242,7 @@ temperature 0.7, top-p 0.8, top-k 20, presence penalty 1.5.
 ## How they were made
 
 [omnimergekit](https://github.com/mann1x/omnimergekit), `recipes/qwen4_35b_a3b_prune/runhost/gguf27_*.sh` and
-`scripts/quantize_gguf.py` (`--tensor-type hc_=q8_0 --tensor-type blk.40.=q4_k`); the BF16 GGUF comes from
+`scripts/quantize_gguf.py` (`{rules}`); the BF16 GGUF comes from
 [omk-model-optimizer](https://github.com/mann1x/omk-model-optimizer), `omk_qad/gguf_dense.py`.
 
 ```
