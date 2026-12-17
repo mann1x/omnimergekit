@@ -4,7 +4,7 @@
 # omk_eval template humanevalplus_full_think (164 problems, greedy, thinking ON = the model's default: the basis of the
 # BF16 numbers on the model card). THINK=0 = template humanevalplus_full with --reasoning off, the basis of
 # gguf27_canary_cpu.sh, so a file scored there can be cross-checked here.
-#   gguf27_canary_gpu.sh NAME GGUF GPU PORT [LIMIT]
+#   gguf27_canary_gpu.sh NAME GGUF GPU PORT [LIMIT]       MPE=0: HE+ only (default: HE+ then MultiPL-E 100)
 # Host paths come from the environment (defaults = solidpc): LC llama.cpp tree, REPO omnimergekit, PYO eval python,
 # META model directory holding tokenizer-compat, OUT results root, LMEVAL directory holding the lm_eval package to
 # import (a copy of the one in bs2's eval environment, so both hosts score with the same lm-eval; empty = the env's own).
@@ -44,8 +44,15 @@ say "CANG_SERVER_UP $N gpu$G $(nvidia-smi --id="$G" --query-gpu=memory.used --fo
 if [ "$THINK" = 1 ]; then case "$p" in "0 "*|"") say "CANG_ABORT $N: THINK=1 but the answer has no reasoning (or the request failed)"; stop; exit 1;; [1-9]*" "[1-9]*" 0 "*) ;; *) say "CANG_ABORT $N: reasoning leaks into the answer, or the answer is empty"; stop; exit 1;; esac
 else case "$p" in "0 "[1-9]*" 0 "*) ;; *) say "CANG_ABORT $N: the server still reasons with --reasoning off (or gives no answer)"; stop; exit 1;; esac; fi
 X=(); [ "$LIMIT" != 0 ] && X=(--limit "$LIMIT")
-R=$O/$T; [ "$LIMIT" != 0 ] && R=$O/${T}_limit$LIMIT
-( cd "$REPO/eval" && "${EVENV[@]}" "$PYO" omk_eval.py --model "$META" --tokenizer "$META/tokenizer-compat" --served-name "$N" --template $T \
-    --backend llama --no-server --port "$PORT" --results-dir "$R" "${X[@]}" ) > "$R.log" 2>&1 \
-  && say "CANG_OK $N $T limit $LIMIT $(score "$R")" || say "CANG_FAIL $N $T $(tail -n 1 "$R.log" | cut -c1-200)"
+# MPE=1 (default; owner 2026-12-17 "score for each HE+ and MPE"): MultiPL-E 100 on the same server after HE+, thinking
+# off per request (chat_template_kwargs reasoning_effort off, answers capped at 1,024 tokens) exactly as canary.sh sends
+# it to the BF16 vLLM server, so the GGUF and BF16 numbers share one basis.
+for TT in $T ${MPE_TEMPLATE:-multipl_e_100}; do
+  [ "$TT" != "$T" ] && [ "${MPE:-1}" != 1 ] && continue
+  R=$O/$TT; [ "$LIMIT" != 0 ] && R=$O/${TT}_limit$LIMIT
+  MX=(); case "$TT" in multipl_e*) MX=(--metadata 'backend_args.chat_template_kwargs={"reasoning_effort": "off"}');; esac
+  ( cd "$REPO/eval" && "${EVENV[@]}" "$PYO" omk_eval.py --model "$META" --tokenizer "$META/tokenizer-compat" --served-name "$N" --template $TT \
+      --backend llama --no-server --port "$PORT" --results-dir "$R" "${X[@]}" "${MX[@]}" ) > "$R.log" 2>&1 \
+    && say "CANG_OK $N $TT limit $LIMIT $(score "$R")" || say "CANG_FAIL $N $TT $(tail -n 1 "$R.log" | cut -c1-200)"
+done
 stop
