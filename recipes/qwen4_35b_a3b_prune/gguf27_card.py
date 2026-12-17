@@ -65,6 +65,49 @@ def tier_facts(path, gguf):
             "imatrix_chunks": kv(r, "quantize.imatrix.chunks_count")}
 
 
+def canary_summary(root: Path, model: str, template: str) -> dict:
+    """The one summary.json of a canary run; refused unless it is greedy and complete."""
+    found = sorted((root / model / template).rglob("summary.json"))
+    if len(found) != 1:
+        raise SystemExit(f"CARD_ABORT {model} {template}: {len(found)} summary.json files")
+    d = json.loads(found[0].read_text())
+    n = (d.get("token_stats") or {}).get("n")
+    want = 164 if template.startswith("humanevalplus") else 300
+    if n != want or (d.get("sampler") or {}).get("name") != "template_default":
+        raise SystemExit(f"CARD_ABORT {model} {template}: n {n} (want {want}), sampler {(d.get('sampler') or {}).get('name')}")
+    return d
+
+
+def canary_table(root: Path, models: list, facts: dict, engine: str) -> str:
+    """HumanEval+ (thinking on) and MultiPL-E (thinking off) of the BF16 GGUF and each tier, from the canary summaries."""
+    rows = []
+    for m in models:
+        he = canary_summary(root, m, "humanevalplus_full_think")
+        mp = canary_summary(root, m, "multipl_e_100")
+        sc = mp.get("scores") or {}
+        size = f"{facts[m]['size'] / 1e9:.2f} GB" if m in facts else "BF16"
+        rows.append(f"| `{STEM}-{m}.gguf` | {size} | {100 * he['score']:.2f} | {100 * mp['score']:.2f} | "
+                    f"{100 * sc['rs_pass_at_1']:.0f} | {100 * sc['java_pass_at_1']:.0f} | {100 * sc['js_pass_at_1']:.0f} |")
+    return f"""## Benchmarks
+
+Measured on these files with llama.cpp {engine} (`llama-server --jinja`, one GPU), greedy decoding, through
+[omk_eval](https://github.com/mann1x/omnimergekit/tree/main/eval). The BF16 row is the unquantized GGUF of the same weights
+(not uploaded here; the BF16 weights are the [model repository](https://huggingface.co/ManniX-ITA/{STEM})).
+
+- **HumanEval+**: all 164 problems, thinking on (reasoning budget 12,288 tokens), pass@1.
+- **MultiPL-E**: the first 100 problems in each of Rust, Java and JavaScript (300), thinking off, answers up to 1,024
+  tokens, pass@1; the score is the mean of the three languages.
+
+| file | size | HumanEval+ | MultiPL-E | Rust | Java | JavaScript |
+|---|---:|---:|---:|---:|---:|---:|
+{chr(10).join(rows)}
+
+One run per file. One problem is 0.61 points of HumanEval+ and 0.33 of MultiPL-E: a difference of a few problems
+between two files is not a measured quality difference at these sample sizes.
+
+"""
+
+
 def main():
     """Write the card and print the facts it used."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -75,6 +118,8 @@ def main():
     ap.add_argument("--tiers", default=",".join(CLASS), help="published tiers, in table order")
     ap.add_argument("--note", default="", help="extra paragraph under the file table (e.g. a tier that was withheld)")
     ap.add_argument("--fidelity", default="", help="gguf27_fidelity.py output: adds the KL / top-1 table")
+    ap.add_argument("--canary", default="", help="canary dir (gguf27_canary_gpu.sh OUT): <MODEL>/<template>/**/summary.json "
+                    "for BF16 and each tier; adds the HumanEval+ / MultiPL-E table (every sample count checked)")
     ap.add_argument("--first-release", default="", help="Hub revision + date of the plain files, e.g. ab06f687@2026-12-16")
     a = ap.parse_args()
     sys.path.insert(0, a.gguf_py)
@@ -109,7 +154,8 @@ def main():
     coverage = (f"{routed}; tokens per expert over all layers: minimum {mil(agg.group(1))}, "
                 f"median {mil(agg.group(2))}. In the worst layer {worst.group(1)}% of the experts received less than a fifth of "
                 f"the layer mean (our gate allows {worst.group(2)}%).")
-    xc = json.loads((d / "crosscheck" / "bf16_vs_q8_first800.json").read_text())
+    xcp = d / "crosscheck" / "bf16_vs_q8_first800.json"
+    xc = json.loads(xcp.read_text()) if xcp.exists() else None
     f1 = facts[tiers[0]]
     count = {1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five"}[len(tiers)]
     note = f"\n{a.note}\n" if a.note else ""
@@ -133,6 +179,15 @@ def main():
         intro = f"{count} plain llama.cpp importance-matrix quants, one per bit class, evenly spaced in file size."
         others = "- Every other tensor follows llama-quantize's own rules for the tier."
         rules = RULES
+    xc_text = "- Collected on a Q8_0 copy of the model, in parallel processes, then merged.\n"
+    if xc:
+        xc_text = ("- Collected on a Q8_0 copy of the model, in parallel processes, then merged. Against the BF16 model over the same "
+                   f"first\n  800 chunks, the {xc['common']} entries agree with a median cosine of {xc['cos_median']:.5f} and a median relative "
+                   f"difference of\n  {100 * xc['rel_median']:.1f}%; the least similar entry is `{xc['worst'][0]['name']}` (cosine "
+                   f"{xc['worst'][0]['cos']:.3f}).\n")
+    bench = ""
+    if a.canary:
+        bench = canary_table(Path(a.canary), ["BF16"] + tiers, facts, a.engine)
     fidelity = ""
     if a.fidelity:
         fd = json.loads(Path(a.fidelity).read_text())
@@ -207,7 +262,7 @@ GGUF quantizations of [ManniX-ITA/{STEM}](https://huggingface.co/ManniX-ITA/{STE
   matrix has no data for it.
 {others}
 
-{fidelity}## Importance matrix
+{bench}{fidelity}## Importance matrix
 
 [`imatrix.gguf`](imatrix.gguf) holds the statistics with per-expert counts; [`imatrix.dat`](imatrix.dat) is the same
 statistics in the legacy format and is the file the quantizer read (see `quantize.imatrix.*` in each file's metadata:
@@ -218,17 +273,13 @@ statistics in the legacy format and is the file the quantizer read (see `quantiz
   {chunks:,} chunks of 512 tokens with `--parse-special`. AtomicChat publishes no build for Qwen4; this one has the token count
   their own Qwen4 card states, and Qwen4's vocabulary and chat markers are those of the Qwen3.x family it was rendered for.
   Qwen4's own chat template lays out thinking blocks and tool instructions differently from that rendering.
-- Collected on a Q8_0 copy of the model, in parallel processes, then merged. Against the BF16 model over the same first
-  800 chunks, the {xc['common']} entries agree with a median cosine of {xc['cos_median']:.5f} and a median relative difference of
-  {100 * xc['rel_median']:.1f}%; the least similar entry is `{xc['worst'][0]['name']}` (cosine {xc['worst'][0]['cos']:.3f}).
-- Coverage of the routed experts: {coverage}
+{xc_text}- Coverage of the routed experts: {coverage}
 
 ## Checks
 
 Each file was loaded with llama.cpp {a.engine} on CPU and passed the two checks in the table: the sanity check of
 `quantize_gguf.py` (three factual questions, thinking on) and a termination probe (five short prompts, thinking off, each
-must end on its own). The benchmark numbers on the [model card](https://huggingface.co/ManniX-ITA/{STEM}) are for the
-BF16 weights.
+must end on its own).
 
 ## Use
 
