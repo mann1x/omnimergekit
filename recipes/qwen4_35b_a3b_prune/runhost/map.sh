@@ -21,6 +21,8 @@ X=(--extra-path "$ACCEL"); [ -n "${EXTRA:-}" ] && X+=(--extra-path "$EXTRA")
 [ -s "$CORPUS/map_cuts.json" ] && X+=(--cuts "$CORPUS/map_cuts.json")
 # DROPMAP=drop.json: map the PRUNED model (the router cannot select the dropped experts); use a MAP dir of its own
 [ -n "${DROPMAP:-}" ] && X+=(--drop-map "$DROPMAP")
+# RAZOR=1: also the RAZOR / REAP sums per (key, layer, class, expert) (bm-932; rz in map.npz); a MAP dir of its own
+[ -n "${RAZOR:-}" ] && X+=(--razor)
 # PATCH=file.py::SPEC: a change of the weights to measure (ngram_table_quant.py); use a MAP dir of its own
 [ -n "${PATCH:-}" ] && X+=(--patch "$PATCH")
 export HF_HOME=/mnt/sdc/envs/hf_home TMPDIR=/mnt/sdc/envs/tmp XDG_CACHE_HOME=/mnt/sdc/envs/xdg_cache

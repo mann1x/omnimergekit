@@ -22,6 +22,10 @@ Rows:  {id, part, category, prompt_ids, gen_ids}            one request (replay 
       --part pimg_train=seqs.pimg_train.jsonl=prompts.image.train.jsonl --out DIR [--shard 0/2] [--probe 12]
   python qwen4_expert_map.py --merge DIR_A DIR_B --out DIR
 
+``--razor`` (bm-932) adds ``rz`` [key, layer, 8, class x expert]: per selected (token, expert) the scores of RAZOR
+(arXiv 2609.30465) and REAP, summed and summed squared (``RAZOR`` names the 4 quantities; mean = sum / tc, RMS =
+sqrt(sumsq / tc)), in units of the change of the LAYER output (see :func:`razor_quantities`).
+
 Writes ``map.npz`` (tc, ws [key, layer, class, expert]; positions, nll per key and class) and ``map.json`` (keys,
 classes, per-key sequences, failures, arguments). Resumable: ``state.json`` holds the finished ids; create
 ``<out>/drain`` to stop after the current sequence. A sequence that fails (e.g. out of memory) is listed, never
@@ -41,6 +45,47 @@ import numpy as np
 
 CLASSES = ["ctx", "image", "thinking", "answer", "tool", "end"]
 C = len(CLASSES)
+RAZOR = ["rcs", "loo", "refill", "reap"]  # rz rows: these 4 summed, then the same 4 squared and summed
+
+
+def razor_quantities(mod, h, idx, wt, out, probs, hcn):
+    """RAZOR scores of every selected (token, expert) pair of one layer: a tensor [4, n, k] in ``RAZOR`` order.
+
+    ``mod`` the experts module, ``h`` [n, D] its input, ``idx`` / ``wt`` [n, k] the router's choice and normalized
+    weights, ``out`` [n, D] its output = the consensus c = sum_i w_i f_i, ``probs`` [n, E] the router's softmax
+    (before the top-k renormalization), ``hcn`` [n] the hyper-connection factor.
+
+      rcs     w_i |f_i - c|                                     weighted consensus residual
+      loo     w_i |f_i - c| / (1 - w_i)                          output change when i is deleted, the other k-1 renormalized
+      refill  |w_i (f_i - c) - w_r (f_r - c)| / (1 - w_i + w_r)  output change when i is deleted and the next-ranked
+              expert r takes its slot (w_r = p_r / sum of the selected p; with a router mask r is a kept expert)
+      reap    w_i |f_i|                                          REAP's quantity, from the same pass
+
+    The MoE output m reaches the 4 residual streams as m x injection_weights (one scalar per stream and token), so a
+    change dm of it changes the layer output by |dm| * |injection_weights|: ``hcn`` is that norm, and every quantity
+    is multiplied by it. f is recomputed per expert exactly as the module computes it (the module returns the mix).
+    """
+    import torch
+    import torch.nn.functional as F  # noqa: N812
+
+    n, k = idx.shape
+    c = out.float()
+    p9, i9 = probs.scatter(1, idx, -1.0).max(dim=1)
+    w9 = (p9.clamp_min(0) / probs.gather(1, idx).sum(dim=1)).float()
+    slots = torch.cat([idx, i9[:, None]], dim=1)
+    f = torch.zeros(n, k + 1, c.shape[-1], dtype=torch.float32, device=c.device)
+    for e in torch.unique(slots).tolist():
+        tok, pos = (slots == e).nonzero(as_tuple=True)
+        gate, up = F.linear(h[tok], mod.gate_up_proj[e]).chunk(2, dim=-1)
+        f[tok, pos] = F.linear(mod.act_fn(gate) * up, mod.down_proj[e]).float()
+    w = wt.float()
+    r = f[:, :k] - c[:, None]
+    r9 = (w9[:, None] * (f[:, k] - c))[:, None]
+    rcs = w * r.norm(dim=-1)
+    loo = rcs / (1 - w).clamp_min(1e-6)
+    refill = (w[..., None] * r - r9).norm(dim=-1) / (1 - w + w9[:, None]).clamp_min(1e-6)
+    reap = w * f[:, :k].norm(dim=-1)
+    return torch.stack([rcs, loo, refill, reap]) * hcn[None, :, None]
 
 
 def classify(ids: list[int], spans: list[list[int]], a) -> list[int]:
@@ -147,20 +192,47 @@ class Images:
 class Acc:
     """Per-sequence hook accumulators, on the model's device."""
 
-    def __init__(self, n_layers: int, n_experts: int, dev):
-        """Allocate the per-sequence counters."""
+    def __init__(self, n_layers: int, n_experts: int, dev, razor: bool = False):
+        """Allocate the per-sequence counters (``razor``: also the RAZOR sums, fed by gate_hook and hc_hook)."""
         import torch
 
         self.E, self.dev = n_experts, dev
         self.tc = torch.zeros(n_layers, C * n_experts, dtype=torch.int64, device=dev)
         self.ws = torch.zeros(n_layers, C * n_experts, dtype=torch.float64, device=dev)
+        self.rz = (torch.zeros(n_layers, 2 * len(RAZOR), C * n_experts, dtype=torch.float64, device=dev)
+                   if razor else None)
+        self.probs: dict = {}  # layer -> router softmax [n, E] of the forward in flight
+        self.hcn: dict = {}  # layer -> |injection weights| [n] of the forward in flight
+        self.keep = None  # a layer index: its last (idx, quantities [4, n, k]) stay in self.last (checks only)
+        self.enabled = True  # False: the hooks do nothing (tiny_model_check's forwards with an edited router)
+        self.last = None
         self.cls = None
+
+    def gate_hook(self, li: int):
+        """Forward hook of layer ``li``'s router: output = (logits [n, E], top-k weights, top-k ids)."""
+        import torch
+
+        def fn(_mod, _args, out):
+            if self.enabled:
+                self.probs[li] = torch.nn.functional.softmax(out[0], dtype=torch.float, dim=-1)
+
+        return fn
+
+    def hc_hook(self, li: int):
+        """Forward hook of layer ``li``'s ``mlp_hyper_connection``: output[2] = injection weights [.., streams]."""
+        def fn(_mod, _args, out):
+            if self.enabled:
+                self.hcn[li] = out[2].float().reshape(-1, out[2].shape[-1]).norm(dim=-1)
+
+        return fn
 
     def hook(self, li: int):
         """Forward hook of layer ``li``'s experts module: args = (hidden [n, D], top-k ids [n, k], weights [n, k])."""
         import torch
 
         def fn(_mod, args, _out):
+            if not self.enabled:
+                return
             idx, wt = args[1], args[2]
             if idx.shape[0] != self.cls.shape[0]:
                 raise RuntimeError(f"layer {li}: router rows {idx.shape[0]} != positions {self.cls.shape[0]}")
@@ -168,6 +240,12 @@ class Acc:
             n = C * self.E
             self.tc[li] += torch.bincount(flat, minlength=n).to(self.dev)
             self.ws[li] += torch.bincount(flat, weights=wt.reshape(-1).double(), minlength=n).to(self.dev)
+            if self.rz is not None:
+                qv = razor_quantities(_mod, args[0], idx, wt, _out, self.probs.pop(li), self.hcn.pop(li).to(idx.device))
+                qd = qv.reshape(len(RAZOR), -1).double()
+                self.rz[li].index_add_(1, flat.to(self.dev), torch.cat([qd, qd * qd]).to(self.dev))
+                if self.keep == li:
+                    self.last = (idx.clone(), qv.clone())
 
         return fn
 
@@ -175,6 +253,8 @@ class Acc:
         """Reset for the next sequence."""
         self.tc.zero_()
         self.ws.zero_()
+        if self.rz is not None:
+            self.rz.zero_()
 
 
 def forward_seq(model, acc: Acc, ids: list[int], cls: list[int], img, chunk: int, a):
@@ -305,6 +385,7 @@ def save(out: Path, keys: list[str], arrs: dict, state: dict, a, final: bool):
     if final:
         meta = {"keys": keys, "classes": CLASSES, "per_key": state["per_key"], "failed": state["failed"],
                 "cut": state.get("cut", {}), "drop_map": state.get("drop_map"), "patch": state.get("patch"),
+                "razor": RAZOR if "rz" in arrs else None,
                 "done": len(state["done"]), "args": {k: v for k, v in vars(a).items()}, "serial": state["serial"]}
         (out / "map.json").write_text(json.dumps(meta, indent=1))
 
@@ -335,7 +416,9 @@ def merge(a) -> int:
         done += m["done"]
     np.savez_compressed(out / "map.npz", serial=np.int64(0), **tot)
     (out / "map.json").write_text(json.dumps({"keys": keys, "classes": CLASSES, "per_key": per_key, "failed": failed,
-                                              "cut": cut, "done": done, "merged_from": a.merge, "args": vars(a)}, indent=1))
+                                              "cut": cut, "done": done, "merged_from": a.merge, "args": vars(a),
+                                              "razor": next((m["razor"] for m in metas if m.get("razor")), None)},
+                                             indent=1))
     print("QMAP_MERGED", len(keys), "keys", done, "sequences", len(failed), "failed")
     return 0
 
@@ -364,6 +447,8 @@ def main(argv=None) -> int:
     ap.add_argument("--end", type=int, default=248046)
     ap.add_argument("--drop-map", help="evaluate a PRUNED model: mask the experts this drop map removes (routing, "
                                        "NLL and top-1 are then those of the pruned model)")
+    ap.add_argument("--razor", action="store_true", help="also accumulate the RAZOR / REAP scores per selected "
+                    "(token, expert) (rz in map.npz; the experts are computed a second time, one more per token)")
     ap.add_argument("--cuts", help="JSON {sequence id: generated tokens to keep} for turns that end in a degenerate "
                                    "loop (replay rows only); the loop itself is not forwarded")
     ap.add_argument("--patch", metavar="FILE.py::SPEC",
@@ -401,9 +486,12 @@ def main(argv=None) -> int:
     model, layers, dev = load_model(a)
     cfg = model.config.text_config
     n_layers, n_exp, topk = len(layers), cfg.num_experts, cfg.num_experts_per_tok
-    acc = Acc(n_layers, n_exp, dev)
+    acc = Acc(n_layers, n_exp, dev, a.razor)
     for li, layer in enumerate(layers):
         layer.mlp.experts.register_forward_hook(acc.hook(li))
+        if a.razor:  # the router's full softmax and the hyper-connection's injection weights of the same forward
+            layer.mlp.gate.register_forward_hook(acc.gate_hook(li))
+            layer.mlp_hyper_connection.register_forward_hook(acc.hc_hook(li))
     drop_info = None
     if a.drop_map:
         raw = Path(a.drop_map).read_bytes()
@@ -432,12 +520,16 @@ def main(argv=None) -> int:
             "nll": torch.zeros(len(keys), C, dtype=torch.float64, device=dev),
             "nll_n": torch.zeros(len(keys), C, dtype=torch.int64, device=dev),
             "top1": torch.zeros(len(keys), C, dtype=torch.int64, device=dev)}
+    if a.razor:
+        arrs["rz"] = torch.zeros(len(keys), n_layers, 2 * len(RAZOR), C * n_exp, dtype=torch.float64, device=dev)
     state = {"serial": 0, "done": [], "failed": [], "per_key": {}, "keys": keys}
     if not a.probe and (out / "state.json").is_file():
         state = json.loads((out / "state.json").read_text())
         z = np.load(out / "map.npz")
         if int(z["serial"]) != state["serial"] or state["keys"] != keys:
             raise SystemExit("QMAP_ABORT map.npz and state.json disagree (or the parts changed): start a new --out")
+        if ("rz" in z.files) != a.razor:
+            raise SystemExit("QMAP_ABORT this run dir was started with" + ("out" if a.razor else "") + " --razor")
         for k in arrs:
             arrs[k] += torch.from_numpy(z[k]).to(dev)
         print("QMAP_RESUME", len(state["done"]), "done", len(state["failed"]), "failed", flush=True)
@@ -511,6 +603,8 @@ def main(argv=None) -> int:
             k = keys.index(e["key"])
             arrs["tc"][k] += acc.tc
             arrs["ws"][k] += acc.ws
+            if a.razor:
+                arrs["rz"][k] += acc.rz
             arrs["pos"][k] += torch.bincount(torch.tensor(cls, device=dev), minlength=C)
             arrs["nll"][k] += nll
             arrs["nll_n"][k] += cnt

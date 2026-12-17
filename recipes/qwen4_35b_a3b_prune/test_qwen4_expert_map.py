@@ -108,3 +108,140 @@ def test_share_drop_map_greedy():
     # power 2: a cut costs more in a domain that has already lost share
     ids, lost = greedy_layer([[0.6, 0.2, 0.2, 0.0], [0.0, 0.3, 0.3, 0.4]], [1.0, 1.0], 2, 2.0)
     assert ids == [1, 2]
+
+
+class _Experts:
+    """The arithmetic of Qwen4MoeTextExperts on random weights (E experts, hidden D, width W)."""
+
+    def __init__(self, n_exp, d, w, gen):
+        import torch
+
+        self.num_experts = n_exp
+        self.gate_up_proj = torch.randn(n_exp, 2 * w, d, generator=gen) / d ** 0.5
+        self.down_proj = torch.randn(n_exp, d, w, generator=gen) / w ** 0.5
+        self.act_fn = torch.nn.functional.silu
+
+    def __call__(self, h, idx, wt):
+        import torch
+
+        out = torch.zeros_like(h)
+        for e in range(self.num_experts):
+            tok, pos = (idx == e).nonzero(as_tuple=True)
+            gate, up = torch.nn.functional.linear(h[tok], self.gate_up_proj[e]).chunk(2, dim=-1)
+            out.index_add_(0, tok, torch.nn.functional.linear(self.act_fn(gate) * up, self.down_proj[e]) * wt[tok, pos, None])
+        return out
+
+
+def _route(logits, k):
+    import torch
+
+    probs = torch.softmax(logits, dim=-1)
+    top, idx = torch.topk(probs, k, dim=-1)
+    return probs, top / top.sum(dim=-1, keepdim=True), idx
+
+
+def test_razor_quantities_are_the_measured_output_changes():
+    """LOO and refill equal the change of the layer's MoE output when the expert really is deleted, per token."""
+    import torch
+
+    gen = torch.Generator().manual_seed(3)
+    n, d, n_exp, k = 50, 16, 12, 4
+    mod = _Experts(n_exp, d, 8, gen)
+    h = torch.randn(n, d, generator=gen)
+    logits = torch.randn(n, n_exp, generator=gen) * 2
+    probs, wt, idx = _route(logits, k)
+    out = mod(h, idx, wt)
+    hcn = torch.rand(n, generator=gen) + 0.5
+    qv = q.razor_quantities(mod, h, idx, wt, out, probs, hcn)
+    assert qv.shape == (4, n, k)
+    for e in range(n_exp):
+        tok, pos = (idx == e).nonzero(as_tuple=True)
+        assert len(tok)
+        # refill: the router cannot select e any more, the next-ranked expert takes the slot
+        _, wt2, idx2 = _route(logits.masked_fill(torch.arange(n_exp) == e, float("-inf")), k)
+        moved = (mod(h, idx2, wt2) - out).norm(dim=-1)
+        assert torch.allclose(qv[2, tok, pos], (moved * hcn)[tok], rtol=1e-4, atol=1e-6)
+        untouched = torch.ones(n, dtype=torch.bool)
+        untouched[tok] = False
+        assert float(moved[untouched].max()) < 1e-6
+        # leave-one-out: e deleted, the other k-1 renormalized, nobody refills
+        w3 = wt.masked_fill(idx == e, 0)
+        gone = (mod(h, idx, w3 / w3.sum(dim=-1, keepdim=True)) - out).norm(dim=-1)
+        assert torch.allclose(qv[1, tok, pos], (gone * hcn)[tok], rtol=1e-4, atol=1e-6)
+        # consensus residual and REAP, from the definition
+        gate, up = torch.nn.functional.linear(h[tok], mod.gate_up_proj[e]).chunk(2, dim=-1)
+        f = torch.nn.functional.linear(mod.act_fn(gate) * up, mod.down_proj[e])
+        w = wt[tok, pos]
+        assert torch.allclose(qv[0, tok, pos], w * (f - out[tok]).norm(dim=-1) * hcn[tok], rtol=1e-4, atol=1e-6)
+        assert torch.allclose(qv[3, tok, pos], w * f.norm(dim=-1) * hcn[tok], rtol=1e-4, atol=1e-6)
+
+
+def test_razor_accumulates_sums_and_squares_per_class_and_expert():
+    """The hook adds, per (class, expert), each quantity and its square over the tokens routed to the expert."""
+    import torch
+
+    gen = torch.Generator().manual_seed(4)
+    n, d, n_exp, k = 40, 16, 10, 3
+    mod = _Experts(n_exp, d, 8, gen)
+    h = torch.randn(n, d, generator=gen)
+    logits = torch.randn(n, n_exp, generator=gen)
+    probs, wt, idx = _route(logits, k)
+    out = mod(h, idx, wt)
+    acc = q.Acc(2, n_exp, torch.device("cpu"), razor=True)
+    acc.cls = torch.randint(0, q.C, (n,), generator=gen)
+    acc.keep = 1
+    acc.gate_hook(1)(None, None, (logits, wt, idx))
+    acc.hc_hook(1)(None, None, (None, None, torch.ones(1, n, 4)))  # 4 streams of weight 1: factor 2
+    acc.hook(1)(mod, (h, idx, wt), out)
+    assert not acc.probs and not acc.hcn and float(acc.rz[0].abs().sum()) == 0
+    qv = q.razor_quantities(mod, h, idx, wt, out, probs, torch.full((n,), 2.0))
+    assert torch.equal(acc.last[1], qv) and torch.equal(acc.last[0], idx)
+    rz = acc.rz[1].view(8, q.C, n_exp)
+    tc = acc.tc[1].view(q.C, n_exp)
+    for c in range(q.C):
+        for e in range(n_exp):
+            m = (acc.cls[:, None] == c) & (idx == e)
+            assert int(tc[c, e]) == int(m.sum())
+            for j in range(4):
+                assert abs(float(rz[j, c, e]) - float(qv[j][m].double().sum())) < 1e-9
+                assert abs(float(rz[4 + j, c, e]) - float((qv[j][m].double() ** 2).sum())) < 1e-9
+    acc.zero()
+    assert float(acc.rz.abs().sum()) == 0
+
+
+def test_export_stat_of_a_razor_map(tmp_path):
+    """--stat: rms / mean / tot of a razor quantity over a group's selections, the prior, wsum, and the refusals."""
+    import pytest
+    import qwen4_map_export as x
+
+    n_cls, n_exp, n_q = len(q.CLASSES), 3, len(q.RAZOR)
+    tc = np.zeros((1, 1, n_cls, n_exp), dtype=np.int64)
+    ws = np.zeros((1, 1, n_cls, n_exp))
+    rz = np.zeros((1, 1, 2 * n_q, n_cls, n_exp))
+    tc[0, 0, 2] = [4, 1, 0]  # thinking: expert 0 selected 4 times, expert 1 once, expert 2 never
+    ws[0, 0, 2] = [2.0, 0.5, 0.0]
+    j = q.RAZOR.index("refill")
+    rz[0, 0, j, 2] = [4.0, 3.0, 0.0]  # sums: four uses of 1.0, one use of 3.0
+    rz[0, 0, n_q + j, 2] = [4.0, 9.0, 0.0]
+    d = tmp_path / "m"
+    d.mkdir()
+    np.savez(d / "map.npz", serial=np.int64(1), tc=tc.reshape(1, 1, -1), ws=ws.reshape(1, 1, -1),
+             rz=rz.reshape(1, 1, 2 * n_q, -1), pos=np.full((1, n_cls), 5, dtype=np.int64))
+    (d / "map.json").write_text(json.dumps({"keys": ["a|x"], "classes": q.CLASSES, "razor": q.RAZOR, "failed": [],
+                                            "per_key": {"a|x": {"seqs": 1, "tokens": 5}}}))
+
+    def run(*extra):
+        out = tmp_path / "c.json"
+        assert x.main(["--map", str(d), "--group", "g=.@thinking", "-o", str(out), *extra]) == 0
+        return [e["tc"] for e in json.loads(out.read_text())["categories"]["g"]["0"]]
+
+    assert run() == [4.0, 1.0, 0.0]
+    assert run("--stat", "wsum") == [2.0, 0.5, 0.0]
+    assert run("--stat", "refill_rms") == [1.0, 3.0, 0.0]  # per use: the rarely used expert ranks first
+    assert run("--stat", "refill_mean") == [1.0, 3.0, 0.0]
+    assert run("--stat", "refill_tot") == [2.0, 3.0, 0.0]
+    got = run("--stat", "refill_rms", "--rms-prior", "5")  # 5 selections at the layer's mean square 13 / 5
+    assert got == pytest.approx([((4 + 13) / 9) ** 0.5, ((9 + 13) / 6) ** 0.5, (13 / 5) ** 0.5])
+    for bad in (["--stat", "nope_rms"], ["--stat", "refill_max"], ["--stat", "refill_rms", "--lift", "l=g/g"]):
+        with pytest.raises(SystemExit):
+            run(*bad)

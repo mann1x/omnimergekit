@@ -33,6 +33,71 @@ TOY_VISION = {"depth": 2, "hidden_size": 32, "num_heads": 2, "intermediate_size"
               "num_position_embeddings": 64}
 
 
+def razor_check(model, layers, n_exp: int, topk: int, g, first) -> bool:
+    """--razor on the real layer: refill and leave-one-out equal the measured change of the LAYER output, per token.
+
+    One layer's router is made unable to select one expert (refill: the next-ranked takes the slot) or the expert is
+    dropped from the selection with the rest renormalized (leave-one-out); the layer's input is the same in both
+    forwards, so the difference of its output (the 4 residual streams after the hyper-connection) is the quantity.
+    """
+    import torch.nn.functional as F  # noqa: N812
+
+    cpu = torch.device("cpu")
+    acc = q.Acc(len(layers), n_exp, cpu, razor=True)
+    handles = []
+    for li, layer in enumerate(layers):
+        handles += [layer.mlp.experts.register_forward_hook(acc.hook(li)),
+                    layer.mlp.gate.register_forward_hook(acc.gate_hook(li)),
+                    layer.mlp_hyper_connection.register_forward_hook(acc.hc_hook(li))]
+    ids = torch.randint(1000, 200000, (1, 200), generator=g)
+    acc.cls = first.cls = torch.zeros(200, dtype=torch.long)  # `first`: the caller's accumulator, still hooked
+    worst = {"refill": 0.0, "loo": 0.0, "untouched": 0.0}
+    with torch.inference_mode():
+        for li in (1, len(layers) - 1):  # a linear-attention layer and the full-attention one
+            cap = []
+            handles.append(layers[li].register_forward_hook(lambda _m, _a, o, cap=cap: cap.append(o)))
+            acc.keep = li
+            model.model(input_ids=ids)
+            base, (idx, qv) = cap[-1][0].float(), acc.last
+            gate = layers[li].mlp.gate
+            for e in torch.unique(idx).tolist():
+                tok, pos = (idx == e).nonzero(as_tuple=True)
+
+                def refill(hidden_states, gate=gate, e=e):
+                    hidden_states = hidden_states.reshape(-1, gate.hidden_dim)
+                    logits = F.linear(hidden_states, gate.weight)
+                    probs = F.softmax(logits.masked_fill(torch.arange(n_exp) == e, float("-inf")), dtype=torch.float, dim=-1)
+                    top, ix = torch.topk(probs, gate.top_k, dim=-1)
+                    return logits, (top / top.sum(dim=-1, keepdim=True)).to(logits.dtype), ix
+
+                def loo(hidden_states, gate=gate, e=e):
+                    hidden_states = hidden_states.reshape(-1, gate.hidden_dim)
+                    logits = F.linear(hidden_states, gate.weight)
+                    top, ix = torch.topk(F.softmax(logits, dtype=torch.float, dim=-1), gate.top_k, dim=-1)
+                    top = (top / top.sum(dim=-1, keepdim=True)).masked_fill(ix == e, 0)
+                    # the experts module skips index num_experts
+                    return logits, (top / top.sum(dim=-1, keepdim=True)).to(logits.dtype), ix.masked_fill(ix == e, n_exp)
+
+                for name, fwd, row in (("refill", refill, 2), ("loo", loo, 1)):
+                    gate.forward = fwd
+                    acc.enabled = first.enabled = False  # the leave-one-out router hands the experts a skip index
+                    model.model(input_ids=ids)
+                    acc.enabled = first.enabled = True
+                    del gate.forward
+                    moved = (cap[-1][0].float() - base).norm(dim=-1)
+                    want = qv[row, tok, pos]
+                    worst[name] = max(worst[name], float(((moved[tok] - want).abs() / want.clamp_min(1e-9)).max()))
+                    rest = torch.ones(len(moved), dtype=torch.bool)
+                    rest[tok] = False
+                    worst["untouched"] = max(worst["untouched"], float(moved[rest].max()) if rest.any() else 0.0)
+    for h in handles:
+        h.remove()
+    good = worst["refill"] < 1e-3 and worst["loo"] < 1e-3 and worst["untouched"] < 1e-5
+    print("TINY_CHECK razor_scores_equal_measured_layer_change top-k", topk, "max relative error",
+          {k: f"{v:.1e}" for k, v in worst.items()}, "OK" if good else "FAIL")
+    return good
+
+
 def main(argv=None) -> int:
     """Run the checks; exit 0 when all hold."""
     ap = argparse.ArgumentParser()
@@ -89,6 +154,7 @@ def main(argv=None) -> int:
             print("TINY_CHECK", name, "tokens", len(ids), "selections", total, "expected", want,
                   "moved selections vs whole", diffs, "nll", {k2: round(v[1], 4) for k2, v in res.items()},
                   "per class", dict(zip(q.CLASSES, per_cls, strict=True)), "OK" if good else "FAIL")
+    ok &= razor_check(model, layers, n_exp, topk, g, acc)
     # A drop map applied as a router mask must be the pruned model: compare with a physically sliced copy.
     drop = {str(li): sorted(torch.randperm(n_exp, generator=g)[:2].tolist()) for li in range(len(layers))}
     raw2 = json.loads(Path(a.config).read_text())
