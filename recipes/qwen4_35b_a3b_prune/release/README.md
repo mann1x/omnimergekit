@@ -33,7 +33,7 @@ tower and the chat template are the original's.
 
 | repository | files |
 |---|---|
-| [ManniX-ITA/Qwen4-27B-A3B-Coder-GGUF](https://huggingface.co/ManniX-ITA/Qwen4-27B-A3B-Coder-GGUF) | ours: imatrix GGUF quants, IQ4_XS (26.8 GB), IQ3_M (24.2 GB) and IQ2_M (21.4 GB), with the imatrix they were made with |
+| [ManniX-ITA/Qwen4-27B-A3B-Coder-GGUF](https://huggingface.co/ManniX-ITA/Qwen4-27B-A3B-Coder-GGUF) | ours: imatrix GGUF quants, IQ4_XS (27.2 GB), IQ3_M (24.9 GB), IQ2_M (22.2 GB) and IQ2_XXS (20.6 GB), with the imatrix they were made with; the always-on tensors are kept at 6 or 8 bit |
 | [mradermacher/Qwen4-27B-A3B-Coder-GGUF](https://huggingface.co/mradermacher/Qwen4-27B-A3B-Coder-GGUF) | static GGUF quants (no imatrix), Q2_K to Q8_0, and the vision projector (`mmproj`) files; thanks to [mradermacher](https://huggingface.co/mradermacher) |
 | [mradermacher/Qwen4-27B-A3B-Coder-i1-GGUF](https://huggingface.co/mradermacher/Qwen4-27B-A3B-Coder-i1-GGUF) | weighted (imatrix) GGUF quants and the imatrix they were made with; thanks to [mradermacher](https://huggingface.co/mradermacher) |
 
