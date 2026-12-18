@@ -5,12 +5,13 @@
 #   map.sh drain [SHARD]          stop after the current sequence (state saved); all shards when none is named
 #   map.sh merge N                sum the N shard maps into $MAP/merged
 #   map.sh status
+# CPUS=a-b: the cores of a started shard (default 16-23; two shards side by side need two sets)
 # Inputs: the corpus built by corpus_build.sh ($CORPUS, seqs.<part>.jsonl). PARTS can be overridden:
 #   PARTS="p1_eval p3_eval" map.sh probe 0
 set -u
 Q=/mnt/sdc/ml/qwen4; CORPUS=${CORPUS:-$Q/corpus_v1}; MAP=${MAP:-$Q/map_v1}; PR=$Q/prompts
 HERE=$(dirname "$(readlink -f "$0")"); TOOL=$HERE/../qwen4_expert_map.py
-PY=/mnt/sdc/envs/vllm-qwen4/bin/python; MODEL=/mnt/sdc/ml/models/Qwen4-35B-A3B
+PY=/mnt/sdc/envs/vllm-qwen4/bin/python; MODEL=${MODEL:-/mnt/sdc/ml/models/Qwen4-35B-A3B}  # MODEL=DIR: another checkpoint
 PARTS=${PARTS:-p1_train p3_train p3py_train pimg_train p2_train}
 # Packages the map needs but the serving venv lacks live OUTSIDE it and are put on sys.path by the tool:
 #   ACCEL (accelerate, required by device_map) always; EXTRA=/mnt/sdc/envs/qwen4-map-extra adds the optional
@@ -44,7 +45,7 @@ start)
   g=${2:?gpu}; sh=${3:?shard i/n}; d=$MAP/shard_${sh%%/*}; mkdir -p "$d"
   alive "$d/pid" && { say "QMAP shard $sh already running (pid $(cat "$d/pid"))"; exit 0; }
   rm -f "$d/drain"
-  ( CUDA_VISIBLE_DEVICES=$g setsid nohup nice taskset -c 16-23 "$PY" -I "$TOOL" --model $MODEL "${args[@]}" \
+  ( CUDA_VISIBLE_DEVICES=$g setsid nohup nice taskset -c "${CPUS:-16-23}" "$PY" -I "$TOOL" --model $MODEL "${args[@]}" \
       --out "$d" --shard "$sh" ${CHUNK:+--chunk $CHUNK} "${X[@]}" < /dev/null >> "$d/run.log" 2>&1 &
     echo $! > "$d/pid" )
   sleep 2; say "QMAP_LAUNCH shard $sh gpu $g pid $(cat "$d/pid") parts: $PARTS";;

@@ -155,3 +155,18 @@ def test_q2_0_reference_codec_and_search():
     assert set(torch.unique(q[1] / 3.0).tolist()) <= {-1.0, 0.0, 1.0}  # absmax d: never +2
     s = nq.q2_0_rows(x, search=True)
     assert ((s - x) ** 2).sum(1)[1] < ((q - x) ** 2).sum(1)[1]
+
+
+def test_norm_restore_keeps_norms_and_fp16_scales():
+    torch.manual_seed(5)
+    x = torch.randn(200, 64, dtype=torch.float64)
+    for q in (nq.ternary_rows(x), nq.q2_0_rows(x, search=True)):
+        c = nq.norm_restore(x, q)
+        rel = (c.norm(dim=1) / x.norm(dim=1) - 1).abs().max()
+        assert rel < 2e-3, rel                                       # fp16 scale rounding only
+        d = c.abs().amax(dim=1)
+        assert torch.equal(d.to(torch.float16).double(), d)           # the scale is still an fp16 value
+        assert set(torch.unique(torch.round(c / d[:, None] * 2) / 2).tolist()) <= {-1.0, -0.5, 0.0, 0.5, 1.0}
+    m = _Ple().double()
+    info = nq.apply(m, "tern+cp")
+    assert info["layers"][0]["cp"] is True

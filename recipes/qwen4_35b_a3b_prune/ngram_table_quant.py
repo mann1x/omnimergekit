@@ -15,7 +15,7 @@ The rows are replaced by their de-quantized values (fake quantization, stored in
 of the model measures the quantized table. Nothing is written to disk.
 
 Used as a patch of qwen4_expert_map.py:  --patch ngram_table_quant.py::SPEC
-SPEC = SCHEME[+g=N][+had][+white|+fisher=PLE_FISHER.pt[:LAMBDA]][+refit=SEQS.jsonl[:POSITIONS]]
+SPEC = SCHEME[+g=N][+had][+white|+fisher=PLE_FISHER.pt[:LAMBDA[:MODE]]][+cp][+refit=SEQS.jsonl[:POSITIONS]]
   SCHEME  tern   per-row ternary {-1,0,+1} x one scale per row, the exact least-squares optimum per row
           p5     five levels {-2..2} x one scale per row          q4 / q8   symmetric 4-bit / 8-bit, one scale per row
           zero   the table removed (upper bound)                  none      only the basis change (must be loss-free)
@@ -25,6 +25,9 @@ SPEC = SCHEME[+g=N][+had][+white|+fisher=PLE_FISHER.pt[:LAMBDA]][+refit=SEQS.jso
                  {-2,-1,0,1} x |d|) for the least squared error -- a better encoder for the stock kernels
   g=N     one scale per N consecutive values of a row instead of per row (N divides the row width; default = the row;
           q2_0* are always g=64)
+  cp      norm restore (arXiv 2610.21810): each scale unit (row, or group with g= / q2_0*) rescaled so the de-quantized
+          unit has the original's L2 norm (the new scale rounded to fp16 like the stored one; exact for the ±1/±2
+          level schemes tern / q2_0*). Trades squared error for an unshrunk norm
   fisher  PLE_FISHER.pt[:LAMBDA[:MODE]] the basis from omk_qad.kfac_ple's per-head factors: G_h = the true Fisher of
           the gradient at the gathered vector (everything after the gather: projections, key norm, gate, conv), C_h =
           the usage-weighted covariance of the gathered rows. MODE gm (default): A Aᵀ = C⁻¹ # G (geometric mean, the
@@ -101,6 +104,21 @@ def q2_0_rows(x, search: bool = False):
             take = err < best_err
             best, best_err = torch.where(take, q, best), torch.where(take, err, best_err)
     return best
+
+
+def norm_restore(x, q):
+    """Rows of ``q`` rescaled to the L2 norm of the same rows of ``x``, the implied scale kept fp16-representable.
+
+    The scale of a unit is max|q| / max|level|; fp16(r * max|q|) / max|q| as the factor keeps it an fp16 value times a
+    power of two (exact for levels ±1, ±2). All-zero units stay zero.
+    """
+    import torch
+
+    qn, xn = q.norm(dim=1, keepdim=True), x.norm(dim=1, keepdim=True)
+    amax = q.abs().amax(dim=1, keepdim=True)
+    r = torch.where(qn > 0, xn / qn.clamp_min(1e-30), torch.ones_like(qn))
+    big = (r * amax).to(torch.float16).to(q.dtype)  # the new max|value|: an fp16 number
+    return torch.where(amax > 0, q / amax.clamp_min(1e-30) * big, q)  # q / amax = the levels' ratios, exact
 
 
 def quantize_rows(x, scheme: str):
@@ -233,11 +251,11 @@ def apply(model, spec: str) -> dict:
     scheme, opts = parts[0], parts[1:]
     if scheme not in (*SCHEMES, "zero", "none"):
         raise SystemExit(f"QPATCH_ABORT unknown scheme {scheme!r}")
-    had, white = "had" in opts, "white" in opts
+    had, white, cp = "had" in opts, "white" in opts, "cp" in opts
     refit = next((o.split("=", 1)[1] for o in opts if o.startswith("refit=")), None)
     grp = next((int(o.split("=", 1)[1]) for o in opts if o.startswith("g=")), 0)
     fis = next((o.split("=", 1)[1] for o in opts if o.startswith("fisher=")), None)
-    unknown = [o for o in opts if o not in ("had", "white") and not o.startswith(("refit=", "g=", "fisher="))]
+    unknown = [o for o in opts if o not in ("had", "white", "cp") and not o.startswith(("refit=", "g=", "fisher="))]
     if unknown:
         raise SystemExit(f"QPATCH_ABORT unknown options {unknown}")
     if fis and white:
@@ -290,9 +308,13 @@ def apply(model, spec: str) -> dict:
                 if grp and grp != hd:
                     if hd % grp:
                         raise SystemExit(f"QPATCH_ABORT g={grp} does not divide the row width {hd}")
-                    q = quantize_rows(x.reshape(-1, grp), scheme).reshape(x.shape)
+                    xu = x.reshape(-1, grp)
+                    qu = quantize_rows(xu, scheme)
+                    q = (norm_restore(xu, qu) if cp else qu).reshape(x.shape)
                 else:
                     q = quantize_rows(x, scheme)
+                    if cp:
+                        q = norm_restore(x, q)
                 num += float(((q - x) ** 2).sum())
                 den += float((x ** 2).sum())
                 w[s:min(s + step, hi)] = q.to(w.dtype).cpu()
@@ -325,7 +347,7 @@ def apply(model, spec: str) -> dict:
         bits = 0.0 if scheme in ("zero", "none") else SCHEMES[scheme][1] + 16 / (grp or hd)
         li = {"layer": name, "rows": rows, "row_dim": hd, "heads": heads, "rel_err_stored_basis": num / max(den, 1e-30),
               "nominal_bits_per_weight": round(bits, 3), "nominal_gib": round(rows * hd * bits / 8 / 2**30, 2),
-              "refit": fit, "fisher": fis, "fisher_lambda": lam if fis else None, "fisher_mode": fmode,
+              "refit": fit, "fisher": fis, "fisher_lambda": lam if fis else None, "fisher_mode": fmode, "cp": cp,
               "seconds": round(time.time() - t0)}
         info["layers"].append(li)
         print("QPATCH_NGRAM", json.dumps(li), flush=True)
