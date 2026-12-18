@@ -17,8 +17,33 @@ import sys; from huggingface_hub import HfApi
 sys.exit(0 if HfApi().repo_info(sys.argv[1]).private else 1)
 EOF
 set -f; ex=(); for p in $EXCL; do ex+=(--exclude "$p"); done; set +f   # patterns, never expanded here
-nice -n 10 $HF upload-large-folder "$R" "$D" --repo-type model --num-workers 6 "${ex[@]}" >> "$L" 2>&1 \
-  || { say "AR_FAIL upload (rerun resumes)"; exit 1; }
+if [ "${AR_MODE:-large}" = folder ]; then
+  # AR_MODE=folder: ONE commit for the whole tree (upload_folder). upload-large-folder commits a few files at a time and
+  # a tree of >1,000 files hits the Hub's 256 commits/hour limit (2026-12-18: ternary_v1, 1,608 files, stuck at 795 after
+  # 4 h of retries). Blobs already on the Hub are not sent again. On a rate-limit error it waits 10 min and retries (6 h).
+  "$PY" - "$D" "$R" "$EXCL" >> "$L" 2>&1 <<'PYEOF' || { say "AR_FAIL upload_folder (rerun resumes)"; exit 1; }
+import sys, time
+from huggingface_hub import HfApi
+from huggingface_hub.utils import HfHubHTTPError
+d, repo, excl = sys.argv[1], sys.argv[2], sys.argv[3].split()
+ign = excl + [f"**/{p}" for p in excl if "/" not in p]
+for attempt in range(36):
+    try:
+        c = HfApi().upload_folder(repo_id=repo, repo_type="model", folder_path=d, ignore_patterns=ign,
+                                  commit_message=f"archive {d}")
+        print("AR_COMMIT", getattr(c, "oid", c))
+        sys.exit(0)
+    except HfHubHTTPError as e:
+        if getattr(e.response, "status_code", 0) != 429 and "rate limit" not in str(e).lower():
+            raise
+        print("AR_RATE_LIMITED, waiting 600 s (attempt", attempt + 1, "of 36)", flush=True)
+        time.sleep(600)
+sys.exit("rate limit did not clear in 6 h")
+PYEOF
+else
+  nice -n 10 $HF upload-large-folder "$R" "$D" --repo-type model --num-workers 6 "${ex[@]}" >> "$L" 2>&1 \
+    || { say "AR_FAIL upload (rerun resumes)"; exit 1; }
+fi
 say "AR_UPLOADED"
 "$PY" - "$D" "$R" "$EXCL" >> "$L" 2>&1 <<'EOF' && say "AR_VERIFIED $(tail -n 1 "$L" | cut -d' ' -f2) files" || { say "AR_FAIL verify"; exit 1; }
 import fnmatch, hashlib, os, sys
