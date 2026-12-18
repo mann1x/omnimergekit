@@ -233,7 +233,7 @@ base_model:
 base_model_relation: quantized
 pipeline_tag: text-generation
 language: [en, zh]
-tags: [gguf, imatrix, qwen4, qwen4_moe, moe, pruned, expert-pruning, agentic-coding, coding]
+tags: [gguf, imatrix, vision, qwen4, qwen4_moe, moe, pruned, expert-pruning, agentic-coding, coding]
 ---
 
 # {STEM}-GGUF
@@ -241,7 +241,7 @@ tags: [gguf, imatrix, qwen4, qwen4_moe, moe, pruned, expert-pruning, agentic-cod
 GGUF quantizations of [ManniX-ITA/{STEM}](https://huggingface.co/ManniX-ITA/{STEM}): Qwen4-35B-A3B with 64 of its
 256 routed experts removed in every layer (192 kept), chosen to keep agentic tool use and coding first.
 
-{intro} Text only: there is no vision projector file here.
+{intro} Image input: two vision projector files (`mmproj`), see *Vision projector* below.
 
 | file | class | size | bits per weight | routed experts | sanity check | termination probe |
 |---|---|---:|---:|---|---|---|
@@ -262,7 +262,23 @@ GGUF quantizations of [ManniX-ITA/{STEM}](https://huggingface.co/ManniX-ITA/{STE
   matrix has no data for it.
 {others}
 
-{bench}{fidelity}## Importance matrix
+{bench}{fidelity}## Vision projector
+
+The pruning changed only the routed experts; the vision tower is the original's. Load a projector next to any of the
+four files with `--mmproj`:
+
+| file | type | size | sha256 |
+|---|---|---:|---|
+| [`mmproj-Qwen4-27B-A3B-Coder-BF16.gguf`](mmproj-Qwen4-27B-A3B-Coder-BF16.gguf) | BF16 | 902.8 MB | `7330889bb59d4491…` |
+| [`mmproj-Qwen4-27B-A3B-Coder-Q8_0.gguf`](mmproj-Qwen4-27B-A3B-Coder-Q8_0.gguf) | Q8_0 (224 tensors F32, 27 F16) | 614.2 MB | `63c2ee00688d6c93…` |
+
+Both were converted from the [BF16 weights](https://huggingface.co/ManniX-ITA/Qwen4-27B-A3B-Coder) with llama.cpp
+b12386 (`convert_hf_to_gguf.py --mmproj`, `--outtype bf16` / `q8_0`). The BF16 file's 334 tensors and its settings are
+identical to the projector in Ollama's official `qwen4:35b-a3b` tag. Each was checked with the IQ2_XXS file on CPU in
+Ollama (a test image of a red square and a blue circle, described correctly). On Ollama they are the `vision-` (BF16)
+and `lvision-` (Q8_0) tags of [mannix/qwen4-27b-a3b-coder](https://ollama.com/mannix/qwen4-27b-a3b-coder).
+
+## Importance matrix
 
 [`imatrix.gguf`](imatrix.gguf) holds the statistics with per-expert counts; [`imatrix.dat`](imatrix.dat) is the same
 statistics in the legacy format and is the file the quantizer read (see `quantize.imatrix.*` in each file's metadata:
@@ -288,7 +304,12 @@ A llama.cpp build with Qwen4 support (architecture `qwen4exp`) is required; thes
 
 ```bash
 llama-server -m {STEM}-IQ4_XS.gguf --jinja -c 32768 -ngl 99
+# with image input
+llama-server -m {STEM}-IQ4_XS.gguf --mmproj mmproj-{STEM}-Q8_0.gguf --jinja -c 32768 -ngl 99
 ```
+
+On Ollama: [mannix/qwen4-27b-a3b-coder](https://ollama.com/mannix/qwen4-27b-a3b-coder) (the four tiers, plus
+`vision-` / `lvision-` tags with the projectors), with the official `qwen4` renderer, parser and sampler.
 
 Sampling as the original card recommends: thinking on, temperature 1.0, top-p 0.95, top-k 20; thinking off,
 temperature 0.7, top-p 0.8, top-k 20, presence penalty 1.5.
