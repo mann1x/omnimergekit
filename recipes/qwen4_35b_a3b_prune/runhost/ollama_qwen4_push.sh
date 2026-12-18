@@ -14,7 +14,8 @@
 #   ollama_qwen4_push.sh push TIER ...   create + check + push each tier, then :latest = LATEST (IQ4_XS)
 #   ollama_qwen4_push.sh vision TIER ... vision-TIER (BF16 projector) + lvision-TIER (Q8_0 projector) for tiers already
 #                                        pushed, FROM the tier's model blob in the store + the projector file; then
-#                                        :vision / :lvision = LATEST. VSMOKE=1: first one CPU image chat on vision-<first>.
+#                                        :vision / :lvision = LATEST. VSMOKE=1: first one CPU image chat on
+#                                        vision-<first> (VSMOKE_KIND=lvision: on lvision-<first>); VSMOKE_ONLY=1 stops there.
 # Projectors: $G/mmproj-BF16.gguf = convert_hf_to_gguf --mmproj of the BF16 release (b12386; tensors and metadata identical
 # to library/qwen4's projector blob fa3362663e3f), $G/mmproj-Q8_0.gguf = the same with --outtype q8_0.
 # Files: $G/Qwen4-27B-A3B-Coder-<TIER>.gguf, fetched from the HF repo when missing (and deleted after the push if
@@ -81,7 +82,8 @@ case "${1:-}" in
   vision)
     shift; VIS=$G/mmproj-BF16.gguf; LVIS=$G/mmproj-Q8_0.gguf
     if [ "${VSMOKE:-0}" = 1 ]; then
-      vcreate "vision-$1" "$1" "$VIS" || exit 1
+      sv=${VSMOKE_KIND:-vision}; sp=$VIS; [ "$sv" = lvision ] && sp=$LVIS
+      vcreate "$sv-$1" "$1" "$sp" || exit 1
       python3 - "$DL/vsmoke.png" <<'PY' || { say "OQ_FAIL vision smoke: test image"; exit 1; }
 import struct, sys, zlib  # stdlib only (bs2 has no PIL): a red square left, a blue disc right, white ground
 W, H = 480, 240
@@ -94,9 +96,9 @@ ch = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc
 open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 0)) + ch(b"IDAT", zlib.compress(raw, 9)) + ch(b"IEND", b""))
 PY
       img=$(base64 -w0 "$DL/vsmoke.png")
-      curl -s -m 2400 http://127.0.0.1:22434/api/chat -d "{\"model\":\"$T:vision-$1\",\"stream\":false,\"think\":false,\"options\":{\"num_gpu\":0,\"num_ctx\":4096,\"num_predict\":300},\"messages\":[{\"role\":\"user\",\"content\":\"Describe the shapes in this image and their colours.\",\"images\":[\"$img\"]}]}" > "$DL/vsmoke.json"
+      curl -s -m 2400 http://127.0.0.1:22434/api/chat -d "{\"model\":\"$T:$sv-$1\",\"stream\":false,\"think\":false,\"options\":{\"num_gpu\":0,\"num_ctx\":4096,\"num_predict\":300},\"messages\":[{\"role\":\"user\",\"content\":\"Describe the shapes in this image and their colours.\",\"images\":[\"$img\"]}]}" > "$DL/vsmoke.json"
       python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print('OQ_VSMOKE', d.get('done_reason'), (d.get('message',{}).get('content') or d.get('error') or '')[:500].replace(chr(10),' | '))" "$DL/vsmoke.json" | tee -a "$L"
-      "${X[@]}" stop "$T:vision-$1" > /dev/null 2>&1
+      "${X[@]}" stop "$T:$sv-$1" > /dev/null 2>&1
       python3 -c "import json,sys;d=json.load(open(sys.argv[1]));c=(d.get('message',{}).get('content') or '').lower();sys.exit(0 if d.get('done_reason')=='stop' and 'red' in c and 'blue' in c else 1)" "$DL/vsmoke.json" \
         || { say "OQ_FAIL vision smoke: not done=stop with red + blue named; nothing pushed"; exit 1; }
       [ "${VSMOKE_ONLY:-0}" = 1 ] && { say "OQ_VSMOKE_PASS (smoke only, nothing pushed)"; exit 0; }
