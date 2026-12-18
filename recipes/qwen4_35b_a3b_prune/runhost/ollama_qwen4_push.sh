@@ -93,6 +93,9 @@ PY
       curl -s -m 2400 http://127.0.0.1:22434/api/chat -d "{\"model\":\"$T:vision-$1\",\"stream\":false,\"think\":false,\"options\":{\"num_gpu\":0,\"num_ctx\":4096,\"num_predict\":300},\"messages\":[{\"role\":\"user\",\"content\":\"Describe the shapes, their colours, and any text in this image.\",\"images\":[\"$img\"]}]}" > "$DL/vsmoke.json"
       python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print('OQ_VSMOKE', d.get('done_reason'), (d.get('message',{}).get('content') or d.get('error') or '')[:500].replace(chr(10),' | '))" "$DL/vsmoke.json" | tee -a "$L"
       "${X[@]}" stop "$T:vision-$1" > /dev/null 2>&1
+      python3 -c "import json,sys;d=json.load(open(sys.argv[1]));c=(d.get('message',{}).get('content') or '').lower();sys.exit(0 if d.get('done_reason')=='stop' and 'red' in c and 'blue' in c else 1)" "$DL/vsmoke.json" \
+        || { say "OQ_FAIL vision smoke: not done=stop with red + blue named; nothing pushed"; exit 1; }
+      [ "${VSMOKE_ONLY:-0}" = 1 ] && { say "OQ_VSMOKE_PASS (smoke only, nothing pushed)"; exit 0; }
     fi
     for t in "$@"; do for v in vision lvision; do
       proj=$VIS; [ $v = lvision ] && proj=$LVIS
