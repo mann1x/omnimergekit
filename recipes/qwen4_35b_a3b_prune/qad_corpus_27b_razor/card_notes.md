@@ -18,6 +18,6 @@
 | P2 wall time | 5.66 h | 4.46 h |
 
 - **Replay parts, generated tokens vs v1:** chat train -2 %, chat eval +9 %, code train +4 %, code eval +7 %,
-  Python train +3 %, images train +26 % (longer thinking). Capped turns 81 vs 74; loop cuts 24 vs 19 (15,989 turns).
+  Python train +3 %, images train +26 % (longer thinking). Capped turns 83 vs 74; loop cuts 24 vs 19 (15,989 turns).
 - **Training windows:** 5,318 train / 305 eval (v1: 5,475 / 316); image sequences are dropped from the text windows,
   as in v1.
