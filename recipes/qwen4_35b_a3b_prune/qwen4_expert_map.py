@@ -338,6 +338,19 @@ def apply_drop_map(layers, drop: dict, n_exp: int, dev) -> list[int]:
     return counts
 
 
+def load_checkpoint(out: Path, state: dict):
+    """The npz of the last complete checkpoint: map.npz, or map.prev.npz when a save was cut between its renames."""
+    for name in ("map.npz", "map.prev.npz"):
+        f = out / name
+        if f.is_file():
+            z = np.load(f)
+            if int(z["serial"]) == state["serial"]:
+                if name != "map.npz":
+                    print("QMAP_NOTE resuming from map.prev.npz (the last save was interrupted)", flush=True)
+                return z
+    return None
+
+
 def load_model(a):
     """The model on one GPU with the n-gram table left in host RAM; returns (model, layers, device)."""
     import torch
@@ -353,7 +366,7 @@ def load_model(a):
     held = [m._parameters["weight"] for m in tables]
     for m in tables:
         m._parameters["weight"] = None
-    model.to(torch.device("cuda:0"))
+    model.to(torch.device(a.device))
     for m, w in zip(tables, held, strict=True):
         m._parameters["weight"] = w
     model.eval()
@@ -366,7 +379,8 @@ def load_model(a):
     print("QMAP_KERNELS", {k: importlib.util.find_spec(k) is not None for k in ("fla", "causal_conv1d")}, flush=True)
     print("QMAP_LOAD", f"{time.time() - t0:.0f}s",
           {k: f"{v[0] / 2**30:.1f}GiB (e.g. {v[1]})" for k, v in where.items()}, flush=True)
-    off_gpu = [n for n, p in model.named_parameters() if p.device.type != "cuda" and "ngram_embedding" not in n]
+    off_gpu = [n for n, p in model.named_parameters()
+               if p.device != torch.device(a.device) and "ngram_embedding" not in n]
     if off_gpu:
         raise SystemExit(f"QMAP_ABORT {len(off_gpu)} parameters besides the n-gram table are not on the GPU, e.g. "
                          f"{off_gpu[:3]}")
@@ -375,10 +389,16 @@ def load_model(a):
 
 
 def save(out: Path, keys: list[str], arrs: dict, state: dict, a, final: bool):
-    """Write map.npz + state.json (+ map.json when final), each by rename."""
+    """Write map.npz + state.json (+ map.json when final), each by rename.
+
+    The previous map.npz is kept as map.prev.npz until the new state.json is in place, so a kill at any point leaves
+    one npz whose serial matches state.json (see :func:`load_checkpoint`).
+    """
     state["serial"] += 1
     tmp = out / "map.tmp.npz"
     np.savez_compressed(tmp, serial=np.int64(state["serial"]), **{k: v.cpu().numpy() for k, v in arrs.items()})
+    if (out / "map.npz").exists():
+        os.replace(out / "map.npz", out / "map.prev.npz")
     os.replace(tmp, out / "map.npz")
     (out / "state.tmp").write_text(json.dumps(state))
     os.replace(out / "state.tmp", out / "state.json")
@@ -438,6 +458,8 @@ def main(argv=None) -> int:
     ap.add_argument("--probe-full-max", type=int, default=6000)
     ap.add_argument("--probe-tag", default="a", help="names the routing counts a probe saves (to diff two setups)")
     ap.add_argument("--checkpoint-every", type=int, default=50)
+    ap.add_argument("--device", default="cuda:0", help="cuda:0 (default) or cpu (the tiny CPU tests)")
+    ap.add_argument("--drain-after", type=int, default=0, help=argparse.SUPPRESS)  # tests: drain after N this run
     ap.add_argument("--image-token", type=int, default=248056)
     ap.add_argument("--merge-area", type=int, default=4)
     ap.add_argument("--think-open", type=int, default=248068)
@@ -525,8 +547,8 @@ def main(argv=None) -> int:
     state = {"serial": 0, "done": [], "failed": [], "per_key": {}, "keys": keys}
     if not a.probe and (out / "state.json").is_file():
         state = json.loads((out / "state.json").read_text())
-        z = np.load(out / "map.npz")
-        if int(z["serial"]) != state["serial"] or state["keys"] != keys:
+        z = load_checkpoint(out, state)
+        if z is None or state["keys"] != keys:
             raise SystemExit("QMAP_ABORT map.npz and state.json disagree (or the parts changed): start a new --out")
         if ("rz" in z.files) != a.razor:
             raise SystemExit("QMAP_ABORT this run dir was started with" + ("out" if a.razor else "") + " --razor")
@@ -541,12 +563,22 @@ def main(argv=None) -> int:
     state["patch"] = patch_info
     done = set(state["done"]) | {f["id"] for f in state["failed"]}
     t_run, tok_run, since = time.time(), 0, 0
+    import signal
+
+    def _term(_sig, _frm):  # SIGTERM = drain: stop at the next sequence boundary with everything saved
+        (out / "drain").touch()
+        print("QMAP_SIGTERM drain requested", flush=True)
+
+    signal.signal(signal.SIGTERM, _term)
+    run_done = 0
     probe_tc: dict[str, np.ndarray] = {}
     tok_todo = sum(e["n"] for e in todo if e["id"] not in done)
     with torch.inference_mode():
         for e in todo:
             if e["id"] in done:
                 continue
+            if a.drain_after and run_done >= a.drain_after:
+                (out / "drain").touch()
             if (out / "drain").exists():
                 save(out, keys, arrs, state, a, False)
                 print("QMAP_DRAINED", len(state["done"]), "done", flush=True)
@@ -565,14 +597,16 @@ def main(argv=None) -> int:
             cls = classify(ids, spans, a)
             img = images.get(e["prompts"], e["rid"]) if e["prompts"] and a.image_token in ids else None
             t0 = time.time()
-            torch.cuda.reset_peak_memory_stats(dev)
+            if dev.type == "cuda":
+                torch.cuda.reset_peak_memory_stats(dev)
             acc.zero()
             try:
                 nll, cnt, top = forward_seq(model, acc, ids, cls, img, a.chunk, a)
             except (torch.OutOfMemoryError, RuntimeError) as ex:
                 state["failed"].append({"id": e["id"], "n": e["n"], "why": f"{type(ex).__name__}: {str(ex)[:300]}"})
                 print("QMAP_SEQ_FAIL", e["id"], e["n"], state["failed"][-1]["why"][:200], flush=True)
-                torch.cuda.empty_cache()
+                if dev.type == "cuda":
+                    torch.cuda.empty_cache()
                 continue
             total = int(acc.tc.sum())
             if total != e["n"] * topk * n_layers:
@@ -610,6 +644,7 @@ def main(argv=None) -> int:
             arrs["nll_n"][k] += cnt
             arrs["top1"][k] += top
             state["done"].append(e["id"])
+            run_done += 1
             pk = state["per_key"].setdefault(e["key"], {"seqs": 0, "tokens": 0})
             pk["seqs"] += 1
             pk["tokens"] += e["n"]

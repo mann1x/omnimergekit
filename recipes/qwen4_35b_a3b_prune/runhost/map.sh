@@ -11,7 +11,7 @@
 set -u
 Q=/mnt/sdc/ml/qwen4; CORPUS=${CORPUS:-$Q/corpus_v1}; MAP=${MAP:-$Q/map_v1}; PR=$Q/prompts
 HERE=$(dirname "$(readlink -f "$0")"); TOOL=$HERE/../qwen4_expert_map.py
-PY=/mnt/sdc/envs/vllm-qwen4/bin/python; MODEL=${MODEL:-/mnt/sdc/ml/models/Qwen4-35B-A3B}  # MODEL=DIR: another checkpoint
+PY=${PY:-/mnt/sdc/envs/vllm-qwen4/bin/python}; MODEL=${MODEL:-/mnt/sdc/ml/models/Qwen4-35B-A3B}  # MODEL=DIR: another checkpoint
 PARTS=${PARTS:-p1_train p3_train p3py_train pimg_train p2_train}
 # Packages the map needs but the serving venv lacks live OUTSIDE it and are put on sys.path by the tool:
 #   ACCEL (accelerate, required by device_map) always; EXTRA=/mnt/sdc/envs/qwen4-map-extra adds the optional
@@ -26,7 +26,10 @@ X=(--extra-path "$ACCEL"); [ -n "${EXTRA:-}" ] && X+=(--extra-path "$EXTRA")
 [ -n "${RAZOR:-}" ] && X+=(--razor)
 # PATCH=file.py::SPEC: a change of the weights to measure (ngram_table_quant.py); use a MAP dir of its own
 [ -n "${PATCH:-}" ] && X+=(--patch "$PATCH")
-export HF_HOME=/mnt/sdc/envs/hf_home TMPDIR=/mnt/sdc/envs/tmp XDG_CACHE_HOME=/mnt/sdc/envs/xdg_cache
+# XARGS="...": more qwen4_expert_map.py arguments (the CPU tests: --device cpu --checkpoint-every 1)
+# shellcheck disable=SC2206
+[ -n "${XARGS:-}" ] && X+=($XARGS)
+export HF_HOME=${HF_HOME:-/mnt/sdc/envs/hf_home} TMPDIR=${MAP_TMPDIR:-/mnt/sdc/envs/tmp} XDG_CACHE_HOME=${XDG_CACHE_HOME:-/mnt/sdc/envs/xdg_cache}
 export CUDA_DEVICE_ORDER=PCI_BUS_ID PYTHONUNBUFFERED=1 TOKENIZERS_PARALLELISM=false
 mkdir -p "$MAP" "$TMPDIR" "$HF_HOME" "$XDG_CACHE_HOME"
 say() { echo "[$(date -u +%FT%TZ)] $*" | tee -a "$MAP/map.log"; }
