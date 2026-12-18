@@ -11,6 +11,7 @@ import ngram_table_quant as nq
 class _Emb(nn.Module):
     def __init__(self, heads=4, hd=8, size=50):
         super().__init__()
+        self.layer_idx = 1
         self.ngram_heads, self.head_vocab_sizes = heads, [size + h for h in range(heads)]
         self.head_offsets = [sum(self.head_vocab_sizes[:h]) for h in range(heads)]
         self.ngram_embedding = nn.Embedding(sum(self.head_vocab_sizes) + 3, hd)
@@ -80,3 +81,77 @@ def test_refit_lowers_the_error_on_other_positions(tmp_path):
         out[name] = float(((m(ids) - ref) ** 2).sum() / (ref ** 2).sum())
     assert info["layers"][0]["refit"]["rel_err_after"] < info["layers"][0]["refit"]["rel_err_before"]
     assert out["fit"] < out["plain"]
+
+
+def _proj_fisher(m, path, ids=None):
+    """A factor file whose G_h is the projections' own metric (δ G δᵀ = the output error of head h exactly) and C_h
+    the covariance of the rows ``ids`` gather."""
+    e = m.ple_embedding
+    hd = e.ngram_embedding.weight.shape[1]
+    w = torch.cat([m.key_proj.weight, m.value_proj.weight]).detach().double()
+    g = torch.stack([w[:, h * hd:(h + 1) * hd].T @ w[:, h * hd:(h + 1) * hd] for h in range(e.ngram_heads)])
+    lay = {"G": g, "heads": e.ngram_heads, "row_dim": hd, "head_vocab_sizes": e.head_vocab_sizes}
+    if ids is not None:
+        with torch.no_grad():
+            r = e(ids).reshape(-1, e.ngram_heads, hd).double().transpose(0, 1)
+        lay["C"] = r.transpose(1, 2) @ r
+    torch.save({"layers": {e.layer_idx: lay}}, path)
+    return str(path)
+
+
+def test_fisher_basis_is_loss_free_and_the_geometric_mean_wins(tmp_path):
+    torch.manual_seed(3)
+    ids = torch.randint(0, 1000, (1, 600))
+    ref_model = _Ple().double()
+    with torch.no_grad():  # strongly anisotropic projections and rows: the basis has something to exploit
+        ref_model.key_proj.weight.mul_(torch.logspace(-2, 1, 32, dtype=torch.float64))
+        ref_model.value_proj.weight.mul_(torch.logspace(1, -2, 32, dtype=torch.float64))
+        ref_model.ple_embedding.ngram_embedding.weight.mul_(torch.logspace(0.5, -0.5, 8, dtype=torch.float64))
+    path = _proj_fisher(ref_model, tmp_path / "ple_fisher.pt", ids)
+    ref = ref_model(ids)
+    errs = {}
+    specs = {"none": f"none+fisher={path}", "none_had_g2": f"none+had+fisher={path}:0.1:g2", "tern": "tern",
+             "gm": f"tern+fisher={path}:0.0001", "g4": f"tern+fisher={path}:0.0001:g4",
+             "g2": f"tern+fisher={path}:0.0001:g2"}
+    for k, spec in specs.items():
+        m = _Ple().double()
+        m.load_state_dict(ref_model.state_dict())
+        info = nq.apply(m, spec)
+        with torch.no_grad():
+            errs[k] = float(((m(ids) - ref) ** 2).sum() / (ref ** 2).sum())
+    assert errs["none"] < 1e-12 and errs["none_had_g2"] < 1e-12, errs
+    assert errs["gm"] < errs["g4"] < errs["tern"] and errs["gm"] < 0.8 * errs["tern"], errs
+    assert errs["g2"] > errs["g4"]  # full whitening by G alone is the wrong basis (measured 0.139 vs plain 0.133)
+    assert info["layers"][0]["fisher_mode"] == "g2"
+
+
+def test_fisher_refuses_white_and_a_foreign_layout(tmp_path):
+    m = _Ple().double()
+    path = _proj_fisher(m, tmp_path / "f.pt")
+    for spec in (f"tern+white+fisher={path}",):
+        try:
+            nq.apply(_Ple().double(), spec)
+        except SystemExit as ex:
+            assert "pick one" in str(ex)
+        else:
+            raise AssertionError(spec)
+    d = torch.load(path, weights_only=False)
+    d["layers"][1]["head_vocab_sizes"] = [1, 2, 3, 4]
+    torch.save(d, path)
+    try:
+        nq.apply(_Ple().double(), f"tern+fisher={path}")
+    except SystemExit as ex:
+        assert "layout differs" in str(ex)
+    else:
+        raise AssertionError("foreign layout accepted")
+
+
+def test_q2_0_reference_codec_and_search():
+    x = torch.zeros(3, 64, dtype=torch.float64)
+    x[0, :4] = torch.tensor([1.0, -0.5, 0.5, 0.25])  # roundf: ±0.5 -> ±1 (half away from zero), 0.25 -> 0
+    x[1] = torch.linspace(-1, 3, 64, dtype=torch.float64)  # asymmetric: a searched d uses the +2 level
+    q = nq.q2_0_rows(x)
+    assert q[0, :4].tolist() == [1.0, -1.0, 1.0, 0.0] and torch.equal(q[2], x[2])
+    assert set(torch.unique(q[1] / 3.0).tolist()) <= {-1.0, 0.0, 1.0}  # absmax d: never +2
+    s = nq.q2_0_rows(x, search=True)
+    assert ((s - x) ** 2).sum(1)[1] < ((q - x) ** 2).sum(1)[1]

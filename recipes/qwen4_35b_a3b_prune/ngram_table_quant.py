@@ -15,17 +15,29 @@ The rows are replaced by their de-quantized values (fake quantization, stored in
 of the model measures the quantized table. Nothing is written to disk.
 
 Used as a patch of qwen4_expert_map.py:  --patch ngram_table_quant.py::SPEC
-SPEC = SCHEME[+g=N][+had][+white][+refit=SEQS.jsonl[:POSITIONS]]
+SPEC = SCHEME[+g=N][+had][+white|+fisher=PLE_FISHER.pt[:LAMBDA]][+refit=SEQS.jsonl[:POSITIONS]]
   SCHEME  tern   per-row ternary {-1,0,+1} x one scale per row, the exact least-squares optimum per row
           p5     five levels {-2..2} x one scale per row          q4 / q8   symmetric 4-bit / 8-bit, one scale per row
           zero   the table removed (upper bound)                  none      only the basis change (must be loss-free)
-  g=N     one scale per N consecutive values of a row instead of per row (N divides the row width; default = the row)
+          q2_0   llama.cpp GGML_TYPE_Q2_0 (group 64, fp16 d = the group's absmax, levels {-1,0,1,2} x d, 2.25 bpw):
+                 the reference encoder, i.e. what a stock converter writes (absmax d: the +2 level is never used)
+          q2_0s  the same format and decoder, d searched per group (sign included: a negative d gives the levels
+                 {-2,-1,0,1} x |d|) for the least squared error -- a better encoder for the stock kernels
+  g=N     one scale per N consecutive values of a row instead of per row (N divides the row width; default = the row;
+          q2_0* are always g=64)
+  fisher  PLE_FISHER.pt[:LAMBDA[:MODE]] the basis from omk_qad.kfac_ple's per-head factors: G_h = the true Fisher of
+          the gradient at the gathered vector (everything after the gather: projections, key norm, gate, conv), C_h =
+          the usage-weighted covariance of the gathered rows. MODE gm (default): A Aᵀ = C⁻¹ # G (geometric mean, the
+          optimum for a per-row-scale quantizer, see fisher_basis); g4 = G^(1/4); g2 = G^(1/2) (full whitening, like
+          +white: measured worse). LAMBDA (default 0.01) x mean diagonal damps G and C
 """
 import json
 import math
 import time
 
-SCHEMES = {"tern": (1, math.log2(3)), "p5": (2, math.log2(5)), "q4": (7, 4.0), "q8": (127, 8.0)}
+SCHEMES = {"tern": (1, math.log2(3)), "p5": (2, math.log2(5)), "q4": (7, 4.0), "q8": (127, 8.0),
+           "q2_0": (0, 2.0), "q2_0s": (0, 2.0)}
+Q2_0_GROUP = 64
 
 
 def ternary_rows(x):
@@ -60,6 +72,37 @@ def uniform_rows(x, levels: int):
     return best
 
 
+def q2_0_rows(x, search: bool = False):
+    """GGML_TYPE_Q2_0 of rows of exactly 64 values (de-quantized).
+
+    Reference encoder (``quantize_row_q2_0_ref``, ggml-quants.c; identical in llama.cpp b12386): d = the fp32 absmax,
+    q = clamp(roundf(x / d), -1, 2) with C ``roundf`` (half away from zero), stored d = fp16(d); value = q * fp16(d).
+    The +2 level is never used. ``search``: d from a grid of ±absmax fractions (fp16 values, a negative d flips the
+    levels to {-2,-1,0,1} x |d|), the least squared error per group; the decoder is the stock one.
+    """
+    import torch
+
+    def roundf(v):
+        return torch.trunc(v + 0.5 * torch.sign(v))
+
+    amax = x.abs().amax(dim=1, keepdim=True)
+    if not search:
+        inv = torch.where(amax > 0, 1.0 / amax, torch.zeros_like(amax))
+        return torch.clamp(roundf(x * inv), -1, 2) * amax.to(torch.float16).to(x.dtype)
+    best = best_err = None
+    for f in (1.0, 0.85, 0.75, 0.66, 0.6, 0.55, 0.5, 0.45, 0.4, -0.4, -0.45, -0.5, -0.55, -0.6, -0.66, -0.75, -1.0):
+        d = (amax * f).to(torch.float16).to(x.dtype)
+        inv = torch.where(d != 0, 1.0 / d, torch.zeros_like(d))
+        q = torch.clamp(roundf(x * inv), -1, 2) * d
+        err = ((q - x) ** 2).sum(dim=1, keepdim=True)
+        if best is None:
+            best, best_err = q, err
+        else:
+            take = err < best_err
+            best, best_err = torch.where(take, q, best), torch.where(take, err, best_err)
+    return best
+
+
 def quantize_rows(x, scheme: str):
     """De-quantized rows of one chunk (float32 in, float32 out)."""
     import torch
@@ -70,6 +113,10 @@ def quantize_rows(x, scheme: str):
         return torch.zeros_like(x)
     if scheme == "tern":
         return ternary_rows(x)
+    if scheme in ("q2_0", "q2_0s"):
+        if x.shape[1] != Q2_0_GROUP:
+            raise SystemExit(f"QPATCH_ABORT q2_0 rows must be {Q2_0_GROUP} wide, got {x.shape[1]}")
+        return q2_0_rows(x, search=scheme == "q2_0s")
     return uniform_rows(x, SCHEMES[scheme][0])
 
 
@@ -85,8 +132,53 @@ def hadamard(n: int, seed: int = 0):
     return h * signs / math.sqrt(n)
 
 
-def head_bases(key_w, value_w, heads: int, hd: int, groups: int, white: bool, had: bool):
-    """Per head the stored basis A (row' = row @ A) and its inverse, both float64 on the projections' device."""
+def _psd_pow(m, p: float):
+    """m^p of a symmetric PSD matrix (eigenvalues clamped at 0)."""
+    import torch
+
+    ev, evec = torch.linalg.eigh((m + m.T) / 2)
+    return evec @ torch.diag(ev.clamp_min(0) ** p) @ evec.T
+
+
+def fisher_basis(g, lam: float, c=None, mode: str = "gm"):
+    """The stored basis A of one head from its Fisher G (and row covariance C), symmetric float64, unit mean diagonal.
+
+    A per-row-scale quantizer's error in the stored basis is ~isotropic with a size set by the stored row's norm, so
+    the expected loss of a basis A is ∝ tr(Aᵀ C A) · tr(A⁻¹ G A⁻ᵀ) (C = E[eᵀe] over the gathered rows, usage
+    weighted). Its minimum is at A Aᵀ = C⁻¹ # G = C^-1/2 (C^1/2 G C^1/2)^1/2 C^-1/2 (matrix geometric mean; =
+    G^1/2 for C = I, NOT G: whitening by G alone (``g2``) blows the rows up along the directions the loss sees and
+    wins nothing). ``mode``: gm (needs C), g4 = G^(1/4) (gm with C taken isotropic), g2 = G^(1/2) (full whitening).
+    Both G and C get lam x their mean diagonal added.
+    """
+    import torch
+
+    def damp(m):
+        m = m.double()
+        return m + lam * m.diagonal().mean() * torch.eye(m.shape[0], dtype=m.dtype, device=m.device)
+
+    g = damp(g)
+    if mode == "g2":
+        a = _psd_pow(g, 0.5)
+    elif mode == "g4":
+        a = _psd_pow(g, 0.25)
+    elif mode == "gm":
+        if c is None:
+            raise SystemExit("QPATCH_ABORT +fisher mode gm needs the row covariance C in the factor file (or :g4)")
+        c = damp(c.to(g.device))
+        ch, cih = _psd_pow(c, 0.5), _psd_pow(c, -0.5)
+        a = _psd_pow(cih @ _psd_pow(ch @ g @ ch, 0.5) @ cih, 0.5)
+    else:
+        raise SystemExit(f"QPATCH_ABORT unknown +fisher mode {mode!r} (gm, g4, g2)")
+    return a / a.diagonal().mean()
+
+
+def head_bases(key_w, value_w, heads: int, hd: int, groups: int, white: bool, had: bool, fisher=None,
+               lam: float = 0.01, cov=None, mode: str = "gm"):
+    """Per head the stored basis A (row' = row @ A) and its inverse, both float64 on the projections' device.
+
+    ``fisher``: [heads, hd, hd] (the table's G per head; ``cov`` its row covariance C) -> A = :func:`fisher_basis`
+    instead of the identity / the projections' metric (``white``).
+    """
     import torch
 
     dev = key_w.device
@@ -94,7 +186,9 @@ def head_bases(key_w, value_w, heads: int, hd: int, groups: int, white: bool, ha
     hm = hadamard(hd).to(dev) if had else torch.eye(hd, dtype=torch.float64, device=dev)
     for h in range(heads):
         a = torch.eye(hd, dtype=torch.float64, device=dev)
-        if white:
+        if fisher is not None:
+            a = fisher_basis(fisher[h].to(dev), lam, None if cov is None else cov[h], mode)
+        elif white:
             cols = slice(h * hd, (h + 1) * hd)
             kw, vw = key_w[:, cols].double(), value_w[:, cols].double()
             # the key is RMS-normalised per stream afterwards, so every stream's block and the value block get the
@@ -142,9 +236,22 @@ def apply(model, spec: str) -> dict:
     had, white = "had" in opts, "white" in opts
     refit = next((o.split("=", 1)[1] for o in opts if o.startswith("refit=")), None)
     grp = next((int(o.split("=", 1)[1]) for o in opts if o.startswith("g=")), 0)
-    unknown = [o for o in opts if o not in ("had", "white") and not o.startswith(("refit=", "g="))]
+    fis = next((o.split("=", 1)[1] for o in opts if o.startswith("fisher=")), None)
+    unknown = [o for o in opts if o not in ("had", "white") and not o.startswith(("refit=", "g=", "fisher="))]
     if unknown:
         raise SystemExit(f"QPATCH_ABORT unknown options {unknown}")
+    if fis and white:
+        raise SystemExit("QPATCH_ABORT +fisher and +white are two different bases: pick one")
+    if scheme in ("q2_0", "q2_0s"):
+        if grp not in (0, Q2_0_GROUP):
+            raise SystemExit(f"QPATCH_ABORT {scheme} has a fixed group of {Q2_0_GROUP}")
+        grp = Q2_0_GROUP
+    fisher_layers, lam, fmode = None, 0.01, None
+    if fis:
+        fpath, *rest = fis.split(":")
+        lam = float(rest[0]) if rest and rest[0] else 0.01
+        fmode = rest[1] if len(rest) > 1 else "gm"
+        fisher_layers = torch.load(fpath, map_location="cpu", weights_only=False)["layers"]
     ples = [(n, m) for n, m in model.named_modules() if hasattr(m, "ple_embedding") and hasattr(m, "key_proj")]
     if not ples:
         raise SystemExit("QPATCH_ABORT no PLE layer found")
@@ -157,7 +264,16 @@ def apply(model, spec: str) -> dict:
         dev = ple.key_proj.weight.device
         kw, vw = ple.key_proj.weight.data, ple.value_proj.weight.data
         groups = kw.shape[0] // vw.shape[0]
-        bases = head_bases(kw, vw, heads, hd, groups, white, had)
+        fg, fl = None, {}
+        if fisher_layers is not None:
+            if e.layer_idx not in fisher_layers:
+                raise SystemExit(f"QPATCH_ABORT {fis}: no factors for PLE layer {e.layer_idx} ({list(fisher_layers)})")
+            fl = fisher_layers[e.layer_idx]
+            if (fl["heads"], fl["row_dim"]) != (heads, hd) or list(fl["head_vocab_sizes"]) != list(e.head_vocab_sizes):
+                raise SystemExit(f"QPATCH_ABORT {fis}: layout differs from layer {e.layer_idx}")
+            fg = fl["G"]
+        bases = head_bases(kw, vw, heads, hd, groups, white, had, fg, lam, None if fg is None else fl.get("C"),
+                           fmode or "gm")
         ids = y = None
         if refit:
             path, _, npos = refit.partition(":")
@@ -209,7 +325,8 @@ def apply(model, spec: str) -> dict:
         bits = 0.0 if scheme in ("zero", "none") else SCHEMES[scheme][1] + 16 / (grp or hd)
         li = {"layer": name, "rows": rows, "row_dim": hd, "heads": heads, "rel_err_stored_basis": num / max(den, 1e-30),
               "nominal_bits_per_weight": round(bits, 3), "nominal_gib": round(rows * hd * bits / 8 / 2**30, 2),
-              "refit": fit, "seconds": round(time.time() - t0)}
+              "refit": fit, "fisher": fis, "fisher_lambda": lam if fis else None, "fisher_mode": fmode,
+              "seconds": round(time.time() - t0)}
         info["layers"].append(li)
         print("QPATCH_NGRAM", json.dumps(li), flush=True)
         del ids, y
