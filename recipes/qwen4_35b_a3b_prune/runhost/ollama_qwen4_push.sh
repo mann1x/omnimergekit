@@ -12,6 +12,11 @@
 #   ollama_qwen4_push.sh smoke TIER      create TIER locally, check the written config/params, one CPU-only chat
 #                                        (num_gpu 0: both GPUs are busy) with thinking; nothing pushed
 #   ollama_qwen4_push.sh push TIER ...   create + check + push each tier, then :latest = LATEST (IQ4_XS)
+#   ollama_qwen4_push.sh vision TIER ... vision-TIER (BF16 projector) + lvision-TIER (Q8_0 projector) for tiers already
+#                                        pushed, FROM the tier's model blob in the store + the projector file; then
+#                                        :vision / :lvision = LATEST. VSMOKE=1: first one CPU image chat on vision-<first>.
+# Projectors: $G/mmproj-BF16.gguf = convert_hf_to_gguf --mmproj of the BF16 release (b12386; tensors and metadata identical
+# to library/qwen4's projector blob fa3362663e3f), $G/mmproj-Q8_0.gguf = the same with --outtype q8_0.
 # Files: $G/Qwen4-27B-A3B-Coder-<TIER>.gguf, fetched from the HF repo when missing (and deleted after the push if
 # fetched). Each push is checked by reading the registry's manifest + config back (renderer/parser/params). Lines OQ_*.
 set -uo pipefail
@@ -53,7 +58,53 @@ print("OK" if ok else "BAD", cfg.get("model_family"), cfg.get("renderer"), cfg.g
 sys.exit(0 if ok else 1)
 PY
 }
+vcreate() {  # NAME TIER PROJECTOR -> local $T:NAME
+  local man=/mnt/sdc/ollama/models/manifests/registry.ollama.ai/$T/$2 blob mf=$DL/Modelfile.$1
+  blob=$(python3 -c "import json,sys;print([l['digest'] for l in json.load(open(sys.argv[1]))['layers'] if l['mediaType'].endswith('.model')][0].replace(':','-'))" "$man" 2>/dev/null)
+  [ -n "$blob" ] && [ -s "/mnt/sdc/ollama/models/blobs/$blob" ] || { say "OQ_FAIL $1: no model blob for $2"; return 1; }
+  printf 'FROM %s\nFROM %s\nRENDERER qwen4\nPARSER qwen4\nPARAMETER min_p 0\nPARAMETER presence_penalty 0\nPARAMETER repeat_penalty 1\nPARAMETER temperature 1\nPARAMETER top_k 20\nPARAMETER top_p 0.95\n' "/mnt/sdc/ollama/models/blobs/$blob" "$3" > "$mf"
+  "${X[@]}" create "$T:$1" -f "$mf" >> "$L" 2>&1 || { say "OQ_FAIL $1: create"; return 1; }
+  local sh p; sh=$("${X[@]}" show "$T:$1" 2>&1); p=$("${X[@]}" show "$T:$1" --parameters 2>&1 | tr -s ' ' | sort | tr '\n' ';')
+  grep -qi vision <<<"$sh" || { say "OQ_FAIL $1: no vision capability"; return 1; }
+  case "$p" in *stop*) say "OQ_FAIL $1: a stop parameter was mined"; return 1;; esac
+  python3 - "$man" "/mnt/sdc/ollama/models/manifests/registry.ollama.ai/$T/$1" "$3" <<'PY' || { say "OQ_FAIL $1: layers"; return 1; }
+import json, sys, hashlib
+a, b = (json.load(open(p)) for p in sys.argv[1:3])
+L = lambda m, k: [l["digest"] for l in m["layers"] if l["mediaType"].endswith("." + k)]
+h = hashlib.sha256(open(sys.argv[3], "rb").read()).hexdigest()
+ok = L(a, "model") == L(b, "model") and L(b, "projector") == ["sha256:" + h] and L(a, "params") == L(b, "params")
+print("same model + params blob, projector", h[:12], "OK" if ok else "BAD"); sys.exit(0 if ok else 1)
+PY
+  say "OQ_VCREATED $1 = $2 model blob + $(basename "$3") | vision capability | $p"
+}
 case "${1:-}" in
+  vision)
+    shift; VIS=$G/mmproj-BF16.gguf; LVIS=$G/mmproj-Q8_0.gguf
+    if [ "${VSMOKE:-0}" = 1 ]; then
+      vcreate "vision-$1" "$1" "$VIS" || exit 1
+      /mnt/sdc/envs/omk-modelopt-q4/bin/python - "$DL/vsmoke.png" <<'PY'
+import sys
+from PIL import Image, ImageDraw, ImageFont
+im = Image.new("RGB", (480, 240), "white"); d = ImageDraw.Draw(im)
+d.rectangle([20, 20, 200, 220], fill=(220, 30, 30)); d.ellipse([260, 40, 440, 220], fill=(30, 60, 220))
+d.text((60, 100), "Q4 27B", fill="white", font=ImageFont.load_default(size=36)); im.save(sys.argv[1])
+PY
+      img=$(base64 -w0 "$DL/vsmoke.png")
+      curl -s -m 2400 http://127.0.0.1:22434/api/chat -d "{\"model\":\"$T:vision-$1\",\"stream\":false,\"think\":false,\"options\":{\"num_gpu\":0,\"num_ctx\":4096,\"num_predict\":300},\"messages\":[{\"role\":\"user\",\"content\":\"Describe the shapes, their colours, and any text in this image.\",\"images\":[\"$img\"]}]}" > "$DL/vsmoke.json"
+      python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print('OQ_VSMOKE', d.get('done_reason'), (d.get('message',{}).get('content') or d.get('error') or '')[:500].replace(chr(10),' | '))" "$DL/vsmoke.json" | tee -a "$L"
+      "${X[@]}" stop "$T:vision-$1" > /dev/null 2>&1
+    fi
+    for t in "$@"; do for v in vision lvision; do
+      proj=$VIS; [ $v = lvision ] && proj=$LVIS
+      vcreate "$v-$t" "$t" "$proj" || exit 1
+      "${X[@]}" push "$T:$v-$t" >> "$L" 2>&1 || { say "OQ_FAIL $v-$t: push"; exit 1; }
+      say "OQ_PUSHED $T:$v-$t registry: $(registry_check "$v-$t")"
+    done; done
+    if printf '%s\n' "$@" | grep -qx "$LATEST"; then for v in vision lvision; do
+      "${X[@]}" cp "$T:$v-$LATEST" "$T:$v" >> "$L" 2>&1 && "${X[@]}" push "$T:$v" >> "$L" 2>&1 \
+        && say "OQ_PUSHED $T:$v = $v-$LATEST registry: $(registry_check $v)" || { say "OQ_FAIL $v"; exit 1; }
+    done; fi
+    say "OQ_VDONE $*" ;;
   smoke)
     create "$2" || exit 1
     curl -s -m 1800 http://127.0.0.1:22434/api/chat -d "{\"model\":\"$T:$2\",\"stream\":false,\"think\":true,\"options\":{\"num_gpu\":0,\"num_ctx\":4096,\"num_predict\":1500},\"messages\":[{\"role\":\"user\",\"content\":\"Write a Python function that returns the n-th Fibonacci number iteratively. Code only.\"}]}" > "$DL/smoke.$2.json"
