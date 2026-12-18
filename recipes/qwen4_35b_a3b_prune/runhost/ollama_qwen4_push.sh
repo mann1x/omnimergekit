@@ -106,7 +106,9 @@ PY
     for t in "$@"; do for v in vision lvision; do
       proj=$VIS; [ $v = lvision ] && proj=$LVIS
       vcreate "$v-$t" "$t" "$proj" || exit 1
-      "${X[@]}" push "$T:$v-$t" >> "$L" 2>&1 || { say "OQ_FAIL $v-$t: push"; exit 1; }
+      ok=0; for try in 1 2 3; do  # the registry's chunked upload can fail mid-blob (416 RANGE_INVALID); a re-push resumes
+        "${X[@]}" push "$T:$v-$t" >> "$L" 2>&1 && { ok=1; break; }; say "OQ_RETRY $v-$t push attempt $try failed"; sleep 60; done
+      [ $ok = 1 ] || { say "OQ_FAIL $v-$t: push (3 attempts)"; exit 1; }
       say "OQ_PUSHED $T:$v-$t registry: $(registry_check "$v-$t")"
     done; done
     if printf '%s\n' "$@" | grep -qx "$LATEST"; then for v in vision lvision; do
