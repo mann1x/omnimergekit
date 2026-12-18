@@ -16,7 +16,7 @@ $HF repo create "$R" --repo-type model --private --exist-ok >> "$L" 2>&1 || { sa
 import sys; from huggingface_hub import HfApi
 sys.exit(0 if HfApi().repo_info(sys.argv[1]).private else 1)
 EOF
-ex=(); for p in $EXCL; do ex+=(--exclude "$p"); done
+set -f; ex=(); for p in $EXCL; do ex+=(--exclude "$p"); done; set +f   # patterns, never expanded here
 nice -n 10 $HF upload-large-folder "$R" "$D" --repo-type model --num-workers 6 "${ex[@]}" >> "$L" 2>&1 \
   || { say "AR_FAIL upload (rerun resumes)"; exit 1; }
 say "AR_UPLOADED"
