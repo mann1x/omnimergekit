@@ -6,7 +6,7 @@ split and sampler as the stock-35B mapping corpus. The corpus lives on the run h
 
 | File | What |
 |---|---|
-| (run host) `card.md` | the corpus card (`corpus_card.py`: counts per part and category, loop suspects, vision check); not copied here, it names the harness tasks |
+| `card.md`, `card.json` | the corpus card (`corpus_card.py`: counts per part and category, loop suspects, vision check, the agentic runs and the held-out tasks) |
 | `card_notes.md` | provenance, loops, capped turns, images, training windows |
 | `qad_cuts.auto.json` | `python3 loop_cuts.py --corpus DIR --min-run 200 --max-period 4000 -o DIR/qad_cuts.json` (16 turns) |
 | `qad_cuts.json` | the 16 above + 3 turns cut by hand (`qad_cuts.notes.md`); input of `omk_qad.ids_windows --cuts` |
