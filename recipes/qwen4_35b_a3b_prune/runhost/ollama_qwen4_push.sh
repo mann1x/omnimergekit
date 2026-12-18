@@ -82,15 +82,19 @@ case "${1:-}" in
     shift; VIS=$G/mmproj-BF16.gguf; LVIS=$G/mmproj-Q8_0.gguf
     if [ "${VSMOKE:-0}" = 1 ]; then
       vcreate "vision-$1" "$1" "$VIS" || exit 1
-      /mnt/sdc/envs/omk-modelopt-q4/bin/python - "$DL/vsmoke.png" <<'PY'
-import sys
-from PIL import Image, ImageDraw, ImageFont
-im = Image.new("RGB", (480, 240), "white"); d = ImageDraw.Draw(im)
-d.rectangle([20, 20, 200, 220], fill=(220, 30, 30)); d.ellipse([260, 40, 440, 220], fill=(30, 60, 220))
-d.text((60, 100), "Q4 27B", fill="white", font=ImageFont.load_default(size=36)); im.save(sys.argv[1])
+      python3 - "$DL/vsmoke.png" <<'PY' || { say "OQ_FAIL vision smoke: test image"; exit 1; }
+import struct, sys, zlib  # stdlib only (bs2 has no PIL): a red square left, a blue disc right, white ground
+W, H = 480, 240
+def px(x, y):
+    if 20 <= x <= 200 and 20 <= y <= 220: return b"\xdc\x1e\x1e"
+    if (x - 350) ** 2 + (y - 130) ** 2 <= 90 ** 2: return b"\x1e\x3c\xdc"
+    return b"\xff\xff\xff"
+raw = b"".join(b"\x00" + b"".join(px(x, y) for x in range(W)) for y in range(H))
+ch = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 0)) + ch(b"IDAT", zlib.compress(raw, 9)) + ch(b"IEND", b""))
 PY
       img=$(base64 -w0 "$DL/vsmoke.png")
-      curl -s -m 2400 http://127.0.0.1:22434/api/chat -d "{\"model\":\"$T:vision-$1\",\"stream\":false,\"think\":false,\"options\":{\"num_gpu\":0,\"num_ctx\":4096,\"num_predict\":300},\"messages\":[{\"role\":\"user\",\"content\":\"Describe the shapes, their colours, and any text in this image.\",\"images\":[\"$img\"]}]}" > "$DL/vsmoke.json"
+      curl -s -m 2400 http://127.0.0.1:22434/api/chat -d "{\"model\":\"$T:vision-$1\",\"stream\":false,\"think\":false,\"options\":{\"num_gpu\":0,\"num_ctx\":4096,\"num_predict\":300},\"messages\":[{\"role\":\"user\",\"content\":\"Describe the shapes in this image and their colours.\",\"images\":[\"$img\"]}]}" > "$DL/vsmoke.json"
       python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print('OQ_VSMOKE', d.get('done_reason'), (d.get('message',{}).get('content') or d.get('error') or '')[:500].replace(chr(10),' | '))" "$DL/vsmoke.json" | tee -a "$L"
       "${X[@]}" stop "$T:vision-$1" > /dev/null 2>&1
       python3 -c "import json,sys;d=json.load(open(sys.argv[1]));c=(d.get('message',{}).get('content') or '').lower();sys.exit(0 if d.get('done_reason')=='stop' and 'red' in c and 'blue' in c else 1)" "$DL/vsmoke.json" \
