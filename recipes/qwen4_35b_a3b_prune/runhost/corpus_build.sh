@@ -32,7 +32,7 @@ else
     || { say "CB_FAIL ids_corpus rc=$?"; exit 1; }
   say "CB_REPLAY_DONE $(grep -a -c '' "$OUT"/seqs.*.jsonl | tr '\n' ' ')"
 fi
-nice python3 "$HERE/p2_extract.py" --arm "$ARM" --difficulty "$V6/task_difficulty_20261202.txt" --out "$OUT/p2" \
+nice python3 "$HERE/p2_extract.py" --arm "$ARM" ${P2_SINCE:+--since "$P2_SINCE"} --difficulty "$V6/task_difficulty_20261202.txt" --out "$OUT/p2" \
   >> "$L" 2>&1; rc=$?
 [ $rc -eq 0 ] || say "CB_WARN p2_extract rc=$rc (see log)"
 for sp in train eval; do

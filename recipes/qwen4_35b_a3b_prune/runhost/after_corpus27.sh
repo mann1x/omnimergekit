@@ -8,10 +8,11 @@
 # Resumable (every step skips when its output exists). Drain: touch $Q/after_corpus27.drain. Lines AC27_*.
 set -u
 : "${CO_DIR:?run through corpus27.sh}" "${CO_P2_DIR:?}" "${CO_ARM:?}"
-GRACE=${1:-20}; Q=/mnt/sdc/ml/qwen4; HERE=$(dirname "$(readlink -f "$0")"); L=$Q/after_corpus27.log; C=$Q/corpus_27b_v1
+GRACE=${1:-20}; Q=/mnt/sdc/ml/qwen4; HERE=$(dirname "$(readlink -f "$0")"); T=${CORPUS_TAG:+_$CORPUS_TAG}
+L=$Q/after_corpus27$T.log; C=${CORPUS_OUT:-$Q/corpus_27b_v1}   # CORPUS_TAG (corpus27.sh): another regen's own log + dir
 A=/mnt/sdc/automaticum/bin/automaticum; export AUTOMATICUM_CONFIG=/mnt/sdc/automaticum/config
 say() { echo "[$(date -u +%FT%TZ)] $*" | tee -a "$L"; }
-drained() { [ -e $Q/after_corpus27.drain ] && { say "AC27_DRAINED at $1"; exit 0; }; }
+drained() { [ -e $Q/after_corpus27$T.drain ] && { say "AC27_DRAINED at $1"; exit 0; }; }
 states() { (cd /mnt/sdc/automaticum/repo && $A run ls -arm-name "$CO_ARM" -limit 10000 -json 2>/dev/null) | python3 -c "
 import json,sys,collections
 d=json.load(sys.stdin); r=d if isinstance(d,list) else d.get('runs',d); w=sys.argv[1]
@@ -25,7 +26,7 @@ if [ ! -e "$CO_P2_DIR/runs_closed" ]; then
     a=0; b=0; grep -a -q 'CO_DONE' "$CO_DIR/p1p3.log" 2>/dev/null && a=1; grep -a -q 'Q4_P2_DONE' "$CO_P2_DIR/p2.log" 2>/dev/null && b=1
     [ $a = 1 ] && [ $b = 1 ] && break
     f=$(grep -a -h 'CO_FAIL\|CO_SERVER_FAIL\|Q4_P2_FAIL' "$CO_DIR/p1p3.log" "$CO_P2_DIR/p2.log" 2>/dev/null | tail -1)
-    [ -n "$f" ] && [ ! -e "$Q/after_corpus27.seen_fail" ] && { say "AC27_WARN a part reported a failure (rerun: corpus27.sh ctl.sh resume): $(echo "$f" | cut -c1-200)"; touch "$Q/after_corpus27.seen_fail"; }
+    [ -n "$f" ] && [ ! -e "$Q/after_corpus27$T.seen_fail" ] && { say "AC27_WARN a part reported a failure (rerun: corpus27.sh ctl.sh resume): $(echo "$f" | cut -c1-200)"; touch "$Q/after_corpus27$T.seen_fail"; }
     sleep 60
   done
   say "AC27_PARTS_DONE $(states count)"
@@ -46,7 +47,7 @@ if ! grep -a -q 'AC27_CORPUS_DONE' "$L"; then
       -o "$C/vision_$sp.json" 2>&1 | tail -1 | tee -a "$L"
   done
   python3 "$HERE/../corpus_card.py" --corpus "$C" --vision "$C/vision_eval.json" --vision-train "$C/vision_train.json" \
-    --title "Qwen4-27B-A3B-Coder on-policy corpus (QAD), corpus_27b_v1" \
+    --title "Qwen4-27B-A3B-Coder on-policy corpus (QAD), ${CORPUS_TITLE:-corpus_27b_v1}" \
     $([ -s "$C/card_notes.md" ] && echo --note "$C/card_notes.md") -o "$C/card.md" 2>&1 | tail -1 | tee -a "$L"
   say "AC27_CORPUS_DONE $(grep -a -c '' "$C"/seqs.*.jsonl | sed 's|.*/seqs\.||' | tr '\n' ' ')"
 fi

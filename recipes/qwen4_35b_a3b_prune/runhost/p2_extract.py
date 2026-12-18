@@ -40,6 +40,8 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--eval", default="HARD=1,MEDIUM=2,EASY=3")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--since", default="", help="only runs started at or after this UTC time (ISO), e.g. a regen of "
+                    "the same arm (bm-926 Razor corpus)")
     a = ap.parse_args()
     cls = {}
     for ln in open(a.difficulty):
@@ -49,6 +51,8 @@ def main() -> int:
     runs = json.loads(amc("run", "ls", "-arm-name", a.arm, "-state", "finished", "-limit", "10000", "-json"))
     if len(runs) >= 10000:
         raise SystemExit("P2X_ABORT the run listing is at its limit of 10000: runs would be missed")
+    if a.since:
+        runs = [r for r in runs if str(r.get("started_at") or "") >= a.since]
     verdicts = collections.Counter(r.get("verdict") or "none" for r in runs)
     ok = sorted((r for r in runs if r.get("verdict") == "PASS"), key=lambda r: r["id"])
     dst = os.path.join(a.out, "runs")
