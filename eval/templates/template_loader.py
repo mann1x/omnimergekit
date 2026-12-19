@@ -40,7 +40,11 @@ except ImportError:  # pragma: no cover
 
 
 REPO_TEMPLATES_DIR = Path(__file__).resolve().parent
-KNOWN_BACKENDS = {"lm-eval", "lcb_custom", "multipl_e", "nolima", "ruler_native", "mrcr"}
+KNOWN_BACKENDS = {"lm-eval", "lcb_custom", "multipl_e", "nolima", "ruler_native", "mrcr", "agentic"}
+# agentic (eval/agentic, BFCL / multi-turn arms): selection is the harness spec
+# (harness/dataset/limit/concurrency, no `type`) and the runner keeps its own
+# per-trial state, so neither the selection-type check nor `cache` applies.
+AGENTIC_OPTIONAL = {"cache"}
 # Selection types:
 #   indices  — list[int] honored by the runner (or baked into a shadow task
 #              via process_docs for lm-eval which doesn't honor --limit indices)
@@ -75,7 +79,8 @@ def resolve_path(arg: str) -> Path:
 
 
 def validate(t: dict[str, Any], path: Path) -> None:
-    missing = REQUIRED_TOP_LEVEL - set(t.keys())
+    required = REQUIRED_TOP_LEVEL - (AGENTIC_OPTIONAL if t.get("backend") == "agentic" else set())
+    missing = required - set(t.keys())
     if missing:
         raise SystemExit(f"{path}: missing required keys: {sorted(missing)}")
     if t["backend"] not in KNOWN_BACKENDS:
@@ -83,6 +88,10 @@ def validate(t: dict[str, Any], path: Path) -> None:
             f"{path}: backend={t['backend']!r} not in {sorted(KNOWN_BACKENDS)}"
         )
     sel = t["selection"]
+    if t["backend"] == "agentic":
+        if not isinstance(sel, dict) or "harness" not in sel:
+            raise SystemExit(f"{path}: agentic selection needs a `harness` key")
+        return
     if sel.get("type") not in KNOWN_SELECTION_TYPES:
         raise SystemExit(
             f"{path}: selection.type must be one of {sorted(KNOWN_SELECTION_TYPES)}"
