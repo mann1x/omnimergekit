@@ -1,6 +1,11 @@
 """ngram_table_quant.py on a tiny stand-in of the PLE block: exact ternary rows, loss-free basis folds, refit gain."""
 import itertools
 import json
+import os
+import sys
+
+import numpy as np
+import pytest
 
 import torch
 from torch import nn
@@ -23,11 +28,11 @@ class _Emb(nn.Module):
 
 
 class _Ple(nn.Module):
-    def __init__(self):
+    def __init__(self, heads=4, hd=8, size=50):
         super().__init__()
-        self.ple_embedding = _Emb()
-        self.key_proj = nn.Linear(32, 24, bias=False)
-        self.value_proj = nn.Linear(32, 12, bias=False)
+        self.ple_embedding = _Emb(heads, hd, size)
+        self.key_proj = nn.Linear(heads * hd, 24, bias=False)
+        self.value_proj = nn.Linear(heads * hd, 12, bias=False)
 
     def forward(self, ids):
         e = self.ple_embedding(ids)
@@ -170,3 +175,110 @@ def test_norm_restore_keeps_norms_and_fp16_scales():
     m = _Ple().double()
     info = nq.apply(m, "tern+cp")
     assert info["layers"][0]["cp"] is True
+
+
+# ---------------------------------------------------------------- iq4_nl / ktq3 (owner 2026-12-20: KTQ3 vs IQ4_NL)
+OMK = os.environ.get("OMK_QAD_ROOT", "/shared/dev/omk-model-optimizer")
+
+
+def _omk():
+    if OMK not in sys.path:
+        sys.path.insert(0, OMK)
+    return pytest.importorskip("omk_qad.ktq3_codec"), pytest.importorskip("omk_qad.ternary")
+
+
+def _ggml():
+    try:
+        lib = nq.ggml_lib()
+    except SystemExit as ex:
+        pytest.skip(str(ex))
+    _omk()
+    from omk_qad.ggml_lib import GGMLLib
+
+    return lib, GGMLLib(nq.Path(lib.omk_path).parent.parent.parent, threads=2)
+
+
+def _wide():
+    """The stand-in with the real row width: 2 heads x 128, so one KTQ3 block / four IQ4_NL blocks per row."""
+    torch.manual_seed(7)
+    m = _Ple(heads=2, hd=128, size=40).double()
+    with torch.no_grad():
+        m.ple_embedding.ngram_embedding.weight.mul_(0.02)
+    return m
+
+
+def test_iq4_nl_is_libggml_bit_for_bit():
+    lib, gl = _ggml()
+    from omk_qad import iq4
+
+    x = nq._check_rows(1024, 128)
+    raw = nq.iq4_nl_encode(x.numpy(), lib)
+    assert raw.shape == (1024, 4 * 18)
+    assert np.array_equal(raw, gl.quantize(nq.GGML_TYPE_IQ4_NL, x.numpy()))            # libggml's bytes
+    assert np.array_equal(raw, iq4.encode_reference("IQ4_NL", x).reshape(1024, -1).numpy())  # = omk's own port
+    v = nq.iq4_nl_rows(x).numpy()
+    assert np.array_equal(v, gl.dequantize(nq.GGML_TYPE_IQ4_NL, raw, 128))              # = ggml's to_float
+    blk = v.reshape(-1, 32)
+    d = raw.reshape(-1, 18)[:, :2].copy().view("<f2").astype(np.float32)
+    lev = np.divide(blk, d, out=np.zeros_like(blk), where=d != 0)
+    assert set(np.unique(lev).tolist()) <= set(float(k) for k in nq.KVALUES_IQ4NL) | {0.0}
+
+
+def test_ktq3_is_the_omk_encoder_and_round_trips_the_codec():
+    codec, ternary = _omk()
+    x = nq._check_rows(2048, 256)
+    q, d = nq.ktq3_rows(x, return_qd=True)
+    qc, dc = ternary.grid_quant(x, 0, None, return_qd=True, table="r15")
+    assert torch.equal(q, qc) and torch.equal(d, dc)
+    v = nq.ktq3_rows(x)
+    assert set(torch.unique(q.abs()).tolist()) <= {0.0, 1.0, 2.0, 3.0, 5.0}
+    assert torch.equal(d.half().float(), d)
+    raw = codec.pack(q.reshape(2048, 256).to(torch.int8).numpy(), d.numpy())
+    assert raw.shape == (2048, 2 * 54)
+    assert np.array_equal(codec.decode(raw, 256), v.numpy())
+    assert np.array_equal(codec.decode(codec.quantize(x.numpy()), 256), v.numpy())
+    old = nq.KTQ3_SUBCHUNK                                                                # sub-chunks: same bits
+    try:
+        nq.KTQ3_SUBCHUNK = 300
+        assert torch.equal(nq.ktq3_rows(x), v)
+    finally:
+        nq.KTQ3_SUBCHUNK = old
+
+
+def test_iq4_nl_and_ktq3_arms_on_the_stand_in():
+    lib, gl = _ggml()
+    codec, _ = _omk()
+    ids = torch.randint(0, 1000, (1, 300))
+    ref_model = _wide()
+    ref = ref_model(ids)
+    w0 = ref_model.ple_embedding.ngram_embedding.weight.detach().float()
+    n = sum(ref_model.ple_embedding.head_vocab_sizes)
+    errs, infos = {}, {}
+    for spec in ("iq4_nl", "ktq3", "tern", "ktq3+had"):
+        m = _wide()
+        m.load_state_dict(ref_model.state_dict())
+        infos[spec] = nq.apply(m, spec)["layers"][0]
+        with torch.no_grad():
+            errs[spec] = float(((m(ids) - ref) ** 2).sum() / (ref ** 2).sum())
+        w = m.ple_embedding.ngram_embedding.weight.detach().float()
+        assert torch.equal(w[n:], w0[n:])                                  # the padding rows are never touched
+        if spec == "iq4_nl":   # identity basis: the stored rows ARE libggml's decode of the original rows
+            want = gl.dequantize(nq.GGML_TYPE_IQ4_NL, gl.quantize(nq.GGML_TYPE_IQ4_NL, w0[:n].numpy()), 128)
+            assert np.array_equal(w[:n].numpy(), want)
+        if spec == "ktq3":     # ... and the KTQ3_0 codec's decode of its own encoder
+            assert np.array_equal(w[:n].numpy(), codec.decode(codec.quantize(w0[:n].numpy()), 128))
+    assert infos["iq4_nl"]["nominal_bits_per_weight"] == 4.5 and infos["ktq3"]["nominal_bits_per_weight"] == 3.375
+    assert infos["iq4_nl"]["ggml_lib"] == lib.omk_path
+    assert errs["iq4_nl"] < errs["ktq3"] < errs["tern"], errs
+    assert errs["ktq3+had"] < errs["tern"], errs
+
+
+def test_iq4_nl_and_ktq3_refuse_what_leaves_the_format():
+    for model, spec, why in ((_wide(), "ktq3+cp", "+cp"), (_wide(), "iq4_nl+g=64", "fixed group"),
+                             (_wide(), "iq4_nl+cp", "+cp"), (_Ple().double(), "ktq3", "does not divide")):
+        try:
+            nq.apply(model, spec)
+        except SystemExit as ex:
+            assert why in str(ex), (spec, str(ex))
+        else:
+            raise AssertionError(spec)

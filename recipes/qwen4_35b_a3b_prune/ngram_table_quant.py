@@ -23,6 +23,17 @@ SPEC = SCHEME[+g=N][+had][+white|+fisher=PLE_FISHER.pt[:LAMBDA[:MODE]]][+cp][+re
                  the reference encoder, i.e. what a stock converter writes (absmax d: the +2 level is never used)
           q2_0s  the same format and decoder, d searched per group (sign included: a negative d gives the levels
                  {-2,-1,0,1} x |d|) for the least squared error -- a better encoder for the stock kernels
+  iq4_nl  GGML_TYPE_IQ4_NL, encoded and decoded by libggml itself (ggml_quantize_chunk, the code llama-quantize
+          runs: blocks of 32, fp16 d, the 16 non-linear levels kvalues_iq4nl, its own 15-scale search; no imatrix --
+          a get_rows table gets none in a GGUF), 4.5 bpw. The library: NGRAM_GGML_LIB=.../libggml-base.so (default
+          $LLAMA_CPP/build/bin, then /opt/llama.cpp/build/bin); NGRAM_GGML_THREADS caps the encoder threads (default:
+          the cores this process may run on)
+  ktq3    KTQ3_0 "r15" (omk_qad bm-934): per 128 values (= one row of a head) one fp16 d, values d x {0, ±1, ±2,
+          ±3, ±5} (two trit planes 3 t1 + 2 t2), 3.375 bpw; the encoder of record (omk_qad.ternary grid_quant table
+          r15, iters 4: least-squares d from the starts absmax/5 x {1, .9, .8}, the best fit kept), ported op for op
+          (bit-identical, test_ngram_table_quant.py), so the values are what a KTQ3_0 GGUF decodes to
+          iq4_nl and ktq3 have a fixed block: no g=, no +cp (a restored norm would leave the format); bases (+had,
+          +white, +fisher) and +refit work as for every scheme
   g=N     one scale per N consecutive values of a row instead of per row (N divides the row width; default = the row;
           q2_0* are always g=64)
   cp      norm restore (arXiv 2610.21810): each scale unit (row, or group with g= / q2_0*) rescaled so the de-quantized
@@ -34,13 +45,28 @@ SPEC = SCHEME[+g=N][+had][+white|+fisher=PLE_FISHER.pt[:LAMBDA[:MODE]]][+cp][+re
           optimum for a per-row-scale quantizer, see fisher_basis); g4 = G^(1/4); g2 = G^(1/2) (full whitening, like
           +white: measured worse). LAMBDA (default 0.01) x mean diagonal damps G and C
 """
+import ctypes
 import json
 import math
+import os
 import time
+from pathlib import Path
 
 SCHEMES = {"tern": (1, math.log2(3)), "p5": (2, math.log2(5)), "q4": (7, 4.0), "q8": (127, 8.0),
-           "q2_0": (0, 2.0), "q2_0s": (0, 2.0)}
+           "q2_0": (0, 2.0), "q2_0s": (0, 2.0), "iq4_nl": (0, 4.0), "ktq3": (0, 3.25)}
 Q2_0_GROUP = 64
+FIXED_GROUP = {"q2_0": Q2_0_GROUP, "q2_0s": Q2_0_GROUP, "iq4_nl": 32, "ktq3": 128}  # values per fp16 scale
+
+# GGML_TYPE_IQ4_NL (ggml.h enum value 20; the loaded library's own name for it is checked)
+GGML_TYPE_IQ4_NL = 20
+IQ4_NL_BLOCK, IQ4_NL_BYTES = 32, 18
+KVALUES_IQ4NL = (-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113)
+# KTQ3_0 r15 = omk_qad.ternary GRID_TABLES["r15"] / GRID_STARTS / grid_quant(iters=4)
+KTQ3_G = 128
+KTQ3_TABLE = (0, 1, 2, 3, 5)
+KTQ3_STARTS = (1.0, 0.9, 0.8)
+KTQ3_ITERS = 4
+KTQ3_SUBCHUNK = 1 << 18  # rows per pass: bounds the GPU temporaries (rows are independent: same bits)
 
 
 def ternary_rows(x):
@@ -106,6 +132,132 @@ def q2_0_rows(x, search: bool = False):
     return best
 
 
+_GGML = {}
+
+
+def ggml_lib(path: str | None = None):
+    """libggml-base loaded once per path (ctypes; the calls drop the GIL), checked to name type 20 iq4_nl."""
+    if path is None:
+        lc = os.environ.get("LLAMA_CPP")
+        cands = [os.environ.get("NGRAM_GGML_LIB"), lc and os.path.join(lc, "build", "bin", "libggml-base.so"),
+                 "/opt/llama.cpp/build/bin/libggml-base.so"]
+        path = next((c for c in cands if c and os.path.exists(c)), None)
+        if path is None:
+            raise SystemExit(f"QPATCH_ABORT iq4_nl needs libggml-base.so: set NGRAM_GGML_LIB (tried {cands})")
+    if path not in _GGML:
+        lib = ctypes.CDLL(path)
+        lib.ggml_quantize_chunk.restype = ctypes.c_size_t
+        lib.ggml_quantize_chunk.argtypes = (ctypes.c_int, ctypes.POINTER(ctypes.c_float), ctypes.c_void_p,
+                                            ctypes.c_int64, ctypes.c_int64, ctypes.c_int64,
+                                            ctypes.POINTER(ctypes.c_float))
+        lib.ggml_row_size.restype = ctypes.c_size_t
+        lib.ggml_row_size.argtypes = (ctypes.c_int, ctypes.c_int64)
+        lib.ggml_type_name.restype = ctypes.c_char_p
+        lib.ggml_type_name.argtypes = (ctypes.c_int,)
+        name = lib.ggml_type_name(GGML_TYPE_IQ4_NL).decode()
+        if name != "iq4_nl" or lib.ggml_row_size(GGML_TYPE_IQ4_NL, IQ4_NL_BLOCK) != IQ4_NL_BYTES:
+            raise SystemExit(f"QPATCH_ABORT {path}: ggml type {GGML_TYPE_IQ4_NL} is {name!r}, not a 32/18 iq4_nl")
+        lib.omk_path = os.path.realpath(path)
+        _GGML[path] = lib
+    return _GGML[path]
+
+
+def _threads() -> int:
+    n = int(os.environ.get("NGRAM_GGML_THREADS", "0"))
+    return n or len(os.sched_getaffinity(0))
+
+
+def iq4_nl_encode(x, lib=None):
+    """float32 numpy [rows, n] (n a multiple of 32) -> the IQ4_NL bytes [rows, n / 32 * 18], by ggml_quantize_chunk
+    (no importance), row chunks in parallel threads."""
+    import numpy as np
+    from concurrent.futures import ThreadPoolExecutor
+
+    lib = lib or ggml_lib()
+    x = np.ascontiguousarray(x, dtype=np.float32)
+    rows, n = x.shape
+    if n % IQ4_NL_BLOCK:
+        raise SystemExit(f"QPATCH_ABORT iq4_nl rows must be a multiple of {IQ4_NL_BLOCK} wide, got {n}")
+    rs = n // IQ4_NL_BLOCK * IQ4_NL_BYTES
+    out = np.empty((rows, rs), dtype=np.uint8)
+    fp = ctypes.POINTER(ctypes.c_float)
+    th = _threads()
+    step = max(1, -(-rows // (th * 4)))
+
+    def run(r0):
+        r1 = min(r0 + step, rows)
+        got = lib.ggml_quantize_chunk(GGML_TYPE_IQ4_NL, x[r0:r1].ctypes.data_as(fp), out[r0:r1].ctypes.data, 0,
+                                      r1 - r0, n, None)
+        if got != (r1 - r0) * rs:
+            raise RuntimeError(f"ggml_quantize_chunk wrote {got} bytes, expected {(r1 - r0) * rs}")
+
+    with ThreadPoolExecutor(th) as ex:
+        list(ex.map(run, range(0, rows, step)))
+    return out
+
+
+def iq4_nl_decode(raw, n: int):
+    """IQ4_NL bytes [rows, n / 32 * 18] -> float32 [rows, n], as dequantize_row_iq4_nl: fp16 d x kvalue, one fp32
+    product per value; the low nibbles are values 0..15 of a block, the high ones 16..31."""
+    import numpy as np
+
+    blk = np.ascontiguousarray(raw, dtype=np.uint8).reshape(-1, IQ4_NL_BYTES)
+    d = blk[:, :2].copy().view("<f2").astype(np.float32)  # [B, 1]
+    qs = blk[:, 2:]
+    q = np.concatenate([qs & 0xF, qs >> 4], 1)
+    kv = np.array(KVALUES_IQ4NL, dtype=np.float32)
+    return (d * kv[q]).reshape(-1, n)
+
+
+def iq4_nl_rows(x):
+    """De-quantized IQ4_NL rows (libggml's bytes) of a float32 chunk, back on its device."""
+    import torch
+
+    xn = x.detach().to("cpu", torch.float32).contiguous().numpy()
+    return torch.from_numpy(iq4_nl_decode(iq4_nl_encode(xn), x.shape[1])).to(x.device, x.dtype)
+
+
+def ktq3_rows(x, iters: int = KTQ3_ITERS, return_qd: bool = False):
+    """KTQ3_0 r15 of rows (width a multiple of 128): omk_qad.ternary._table_quant_torch(x, "r15", None, iters),
+    op for op. Values float32 [rows, n], or with ``return_qd`` the codes q [rows, n / 128, 128] (float, in
+    {0, ±1, ±2, ±3, ±5}) and the fp16-valued scales d [rows, n / 128]."""
+    import torch
+
+    rows, n = x.shape
+    if n % KTQ3_G:
+        raise SystemExit(f"QPATCH_ABORT ktq3 rows must be a multiple of {KTQ3_G} wide, got {n}")
+    if rows > KTQ3_SUBCHUNK:
+        parts = [ktq3_rows(x[s:s + KTQ3_SUBCHUNK], iters, return_qd) for s in range(0, rows, KTQ3_SUBCHUNK)]
+        if return_qd:
+            return torch.cat([p[0] for p in parts]), torch.cat([p[1] for p in parts])
+        return torch.cat(parts)
+    w = x.detach().float().reshape(rows, n // KTQ3_G, KTQ3_G)
+    lv = torch.tensor(KTQ3_TABLE, dtype=torch.float32, device=w.device)
+    mids = (lv[1:] + lv[:-1]) / 2
+    tiny = torch.finfo(torch.float32).tiny
+    amax = w.abs().amax(-1)
+    best_q = best_d = best_e = None
+    for s0 in KTQ3_STARTS:  # no importance: omk's imp = ones, and 1 x q is exact, so it is left out
+        d = (amax * s0 / lv[-1]).clamp_min(tiny)
+        for _ in range(iters + 1):
+            a = w / d[..., None]
+            q = lv[torch.bucketize(a.abs(), mids)] * torch.sign(a)
+            d = ((q * w).sum(-1) / (q * q).sum(-1).clamp_min(tiny)).clamp_min(tiny)
+        d = d.half().float()
+        q[(d == 0)[..., None].expand_as(q)] = 0
+        e = ((q * d[..., None] - w) ** 2).sum(-1)
+        if best_e is None:
+            best_q, best_d, best_e = q, d, e
+        else:
+            k = e < best_e
+            best_q = torch.where(k[..., None], q, best_q)
+            best_d = torch.where(k, d, best_d)
+            best_e = torch.where(k, e, best_e)
+    if return_qd:
+        return best_q, best_d
+    return (best_q * best_d[..., None]).reshape(rows, n)
+
+
 def norm_restore(x, q):
     """Rows of ``q`` rescaled to the L2 norm of the same rows of ``x``, the implied scale kept fp16-representable.
 
@@ -135,6 +287,10 @@ def quantize_rows(x, scheme: str):
         if x.shape[1] != Q2_0_GROUP:
             raise SystemExit(f"QPATCH_ABORT q2_0 rows must be {Q2_0_GROUP} wide, got {x.shape[1]}")
         return q2_0_rows(x, search=scheme == "q2_0s")
+    if scheme == "iq4_nl":
+        return iq4_nl_rows(x)
+    if scheme == "ktq3":
+        return ktq3_rows(x)
     return uniform_rows(x, SCHEMES[scheme][0])
 
 
@@ -260,10 +416,13 @@ def apply(model, spec: str) -> dict:
         raise SystemExit(f"QPATCH_ABORT unknown options {unknown}")
     if fis and white:
         raise SystemExit("QPATCH_ABORT +fisher and +white are two different bases: pick one")
-    if scheme in ("q2_0", "q2_0s"):
-        if grp not in (0, Q2_0_GROUP):
-            raise SystemExit(f"QPATCH_ABORT {scheme} has a fixed group of {Q2_0_GROUP}")
-        grp = Q2_0_GROUP
+    if scheme in FIXED_GROUP:
+        if grp not in (0, FIXED_GROUP[scheme]):
+            raise SystemExit(f"QPATCH_ABORT {scheme} has a fixed group of {FIXED_GROUP[scheme]}")
+        grp = FIXED_GROUP[scheme]
+    if scheme in ("iq4_nl", "ktq3") and cp:
+        raise SystemExit(f"QPATCH_ABORT +cp is not defined for {scheme} (the restored scale would leave the format)")
+    ggml = ggml_lib().omk_path if scheme == "iq4_nl" else None  # fail before the table is touched
     fisher_layers, lam, fmode = None, 0.01, None
     if fis:
         fpath, *rest = fis.split(":")
@@ -349,8 +508,115 @@ def apply(model, spec: str) -> dict:
               "nominal_bits_per_weight": round(bits, 3), "nominal_gib": round(rows * hd * bits / 8 / 2**30, 2),
               "refit": fit, "fisher": fis, "fisher_lambda": lam if fis else None, "fisher_mode": fmode, "cp": cp,
               "seconds": round(time.time() - t0)}
+        if ggml:
+            li["ggml_lib"], li["ggml_threads"] = ggml, _threads()
         info["layers"].append(li)
         print("QPATCH_NGRAM", json.dumps(li), flush=True)
         del ids, y
         torch.cuda.empty_cache()
     return info
+
+
+def _check_rows(rows: int, n: int, seed: int = 0):
+    """float32 [rows, n] test rows: gaussian at the table's scale, heavy tails, and the edge rows (zero, one spike,
+    sub-GROUP_MAX_EPS, equal values, exact level ties)."""
+    import torch
+
+    torch.manual_seed(seed)
+    x = torch.randn(rows, n) * 0.02
+    t = torch.distributions.StudentT(2.0).sample((rows // 4, n)) * 0.01
+    x[: rows // 4] = t
+    e = rows // 4
+    x[e] = 0
+    x[e + 1] = 0
+    x[e + 1, 5] = 0.3
+    x[e + 2] = 1e-20
+    x[e + 3] = 0.01
+    x[e + 4] = torch.arange(n, dtype=torch.float32).remainder(11) - 5  # integer codes: r15 / level ties
+    x[e + 5] = -x[e + 4]
+    return x
+
+
+def selfcheck(rows: int = 65536, device: str = "cpu", omk: str | None = None) -> dict:
+    """The two formats against their references, for a host about to run the arms (``--selfcheck``):
+
+    * iq4_nl: the tool's values = libggml's own decoder (to_float) of libggml's bytes, and those bytes = omk_qad.iq4's
+      independent port (encode_reference); encoder throughput -> the wall time of the 20.48B-weight table;
+    * ktq3: the tool's port on DEVICE = omk_qad.ternary.grid_quant(table r15) on the CPU (bit-exact on the CPU; on a
+      GPU the share of equal values is reported, float sums reduce in another order there), and every value
+      round-trips through omk_qad.ktq3_codec pack -> decode unchanged; codec.quantize -> decode = the CPU values.
+    Raises SystemExit on a failure; returns the measurements.
+    """
+    import sys
+
+    import numpy as np
+    import torch
+
+    if omk:
+        sys.path.insert(0, omk)
+    from omk_qad import iq4, ktq3_codec, ternary
+    from omk_qad.ggml_lib import GGMLLib
+
+    out = {"rows": rows, "device": device}
+    x = _check_rows(rows, 128)
+    lib = ggml_lib()
+    out["ggml_lib"], out["ggml_threads"] = lib.omk_path, _threads()
+    t0 = time.time()
+    raw = iq4_nl_encode(x.numpy(), lib)
+    dt = time.time() - t0
+    out["iq4_nl_mweights_per_s"] = round(x.numel() / dt / 1e6, 1)
+    out["iq4_nl_table_minutes"] = round(160003086 * 128 / (x.numel() / dt) / 60, 1)
+    gl = GGMLLib(Path(lib.omk_path).parent.parent.parent)
+    ref = gl.quantize(GGML_TYPE_IQ4_NL, x.numpy())
+    if not np.array_equal(raw, ref):
+        raise SystemExit("NGQ_SELFCHECK_FAIL iq4_nl bytes differ between two libggml calls")
+    port = iq4.encode_reference("IQ4_NL", x).reshape(rows, -1).numpy()
+    out["iq4_nl_port_rows_equal"] = int((port == raw).all(1).sum())
+    if not np.array_equal(port, raw):
+        raise SystemExit(f"NGQ_SELFCHECK_FAIL iq4_nl: omk_qad.iq4 port != libggml on {rows - out['iq4_nl_port_rows_equal']} rows")
+    vals = iq4_nl_rows(x).numpy()
+    if not np.array_equal(vals, gl.dequantize(GGML_TYPE_IQ4_NL, raw, 128)):
+        raise SystemExit("NGQ_SELFCHECK_FAIL iq4_nl: tool decode != libggml to_float")
+    out["iq4_nl_rel_err"] = float(((vals - x.numpy()) ** 2).sum() / (x.numpy() ** 2).sum())
+
+    qc, dc = ternary.grid_quant(x, 0, None, return_qd=True, table="r15")
+    vc = (qc * dc[..., None]).reshape(rows, 128)
+    q, d = ktq3_rows(x, return_qd=True)
+    if not (torch.equal(q, qc) and torch.equal(d, dc) and torch.equal(ktq3_rows(x), vc)):
+        raise SystemExit("NGQ_SELFCHECK_FAIL ktq3: the port != omk_qad.ternary.grid_quant r15 on the CPU")
+    back = ktq3_codec.decode(ktq3_codec.pack(q.reshape(rows, 128).to(torch.int8).numpy(), d.numpy()), 128)
+    if not np.array_equal(back, vc.numpy()):
+        raise SystemExit("NGQ_SELFCHECK_FAIL ktq3: values do not round-trip through ktq3_codec pack/decode")
+    if not np.array_equal(ktq3_codec.decode(ktq3_codec.quantize(x.numpy()), 128), vc.numpy()):
+        raise SystemExit("NGQ_SELFCHECK_FAIL ktq3: ktq3_codec.quantize -> decode != the tool's values")
+    out["ktq3_rel_err"] = float(((vc - x) ** 2).sum() / (x ** 2).sum())
+    if device != "cpu":
+        xg = x.to(device)
+        t0 = time.time()
+        qg, dg = ktq3_rows(xg, return_qd=True)
+        torch.cuda.synchronize()
+        dt = time.time() - t0
+        qg, dg = qg.cpu(), dg.cpu()
+        vg = (qg * dg[..., None]).reshape(rows, 128)
+        back = ktq3_codec.decode(ktq3_codec.pack(qg.reshape(rows, 128).to(torch.int8).numpy(), dg.numpy()), 128)
+        if not np.array_equal(back, vg.numpy()):
+            raise SystemExit("NGQ_SELFCHECK_FAIL ktq3: GPU values do not round-trip through ktq3_codec")
+        out["ktq3_gpu_values_equal_cpu"] = float((vg == vc).float().mean())
+        out["ktq3_gpu_rel_err"] = float(((vg - x) ** 2).sum() / (x ** 2).sum())
+        out["ktq3_gpu_table_minutes"] = round(160003086 * 128 / (x.numel() / dt) / 60, 2)
+        if out["ktq3_gpu_values_equal_cpu"] < 0.999 or out["ktq3_gpu_rel_err"] > out["ktq3_rel_err"] * 1.001:
+            raise SystemExit(f"NGQ_SELFCHECK_FAIL ktq3 on {device} departs from the CPU encoder: {out}")
+    print("NGQ_SELFCHECK_OK", json.dumps(out), flush=True)
+    return out
+
+
+if __name__ == "__main__":
+    import argparse
+
+    ap = argparse.ArgumentParser(description="ngram_table_quant.py self-check of the iq4_nl / ktq3 formats")
+    ap.add_argument("--selfcheck", action="store_true", required=True)
+    ap.add_argument("--rows", type=int, default=65536)
+    ap.add_argument("--device", default="cpu")
+    ap.add_argument("--omk", default=None, help="the omk-model-optimizer tree (omk_qad) to check against")
+    a = ap.parse_args()
+    selfcheck(a.rows, a.device, a.omk)
