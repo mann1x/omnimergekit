@@ -187,6 +187,10 @@ def kill_port(port: int, label: str = "") -> None:
         subprocess.run(["fuser", "-k", "-KILL", f"{port}/tcp"],
                        stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        timeout=5, check=False)
+    except subprocess.TimeoutExpired:
+        # best-effort cleanup: a slow /proc scan (seen 2026-12-21, bm-934 MPE, after generation finished) must not
+        # abort the bench; the later bind / readiness check still catches a port that is really held.
+        log(f"kill_port {port}{(' ' + label) if label else ''}: fuser timed out after 5 s, continuing")
     except FileNotFoundError:
         if shutil.which("lsof"):
             try:
