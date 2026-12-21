@@ -26,12 +26,12 @@ generation:
   top_k: 0
   do_sample: false
 backend_args:
-  # llama path: the planner sizes a slot as thinking_token_budget + content_headroom (default 4096 -> 12,288),
-  # but BFCL multi-turn prompts reach ~24.5k tokens: on 2026-12-21 (bm-934, Qwen3.5-4B r15) 61 requests came
-  # back exceed_context_size_error and would have scored as model failures. 8192 + 32768 = 40,960 per slot
-  # holds the longest prompt seen + the thinking budget + the call; 4 slots = selection.concurrency.
-  # Serving capacity only: sampler and scorer unchanged. (vLLM path: max-model-len 65536 already fits.)
-  llama_content_headroom: 32768
+  # llama path: the planner sizes a slot as thinking_token_budget + content_headroom. The default (4096 -> 12,288)
+  # and a first fix (40,960) both rejected real BFCL multi-turn prompts as exceed_context_size_error (bm-934,
+  # 2026-12-21, Qwen3.5-4B r15: prompts up to 56,850 tokens), which would score as model failures. 65,536 per slot
+  # = the vLLM path's max-model-len, so both backends serve the same context; 4 slots = selection.concurrency.
+  # Serving capacity only: sampler and scorer unchanged.
+  llama_content_headroom: 57344
   llama_parallel: 4
 scoring:
   metric: loop_rate
