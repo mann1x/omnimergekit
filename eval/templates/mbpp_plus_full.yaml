@@ -1,0 +1,38 @@
+# MBPP+ — full 378-problem evalplus set (bm-934, owner 2026-12-23 06:56 CET: "run just mbpp+ ... if it starts
+# ruminating, cut it. use a reasonably small ctx so instead of ruminating it goes to the limit").
+# Task mbpp_plus_chat (eval/tasks/): mbpp_chat prompt + chat extractor (bug-605), scored on the full evalplus
+# `test` program, 30 s per problem. Small budget on purpose: max_gen_toks 1024 (MBPP answers are a few
+# hundred tokens) and a 4096-token slot, so a looping answer hits the cap instead of ruminating.
+name: mbpp_plus_full
+backend: lm-eval
+task: mbpp_plus_chat
+n: 378
+selection:
+  type: filter
+  all: true
+generation:
+  max_gen_toks: 1024
+  temperature: 0.0
+  top_p: 1.0
+  top_k: 0
+  do_sample: false
+scoring:
+  metric: pass_at_1
+  filter: extract_code
+  extractor: _mbpp_utils.build_predictions_chat
+  validated_against: evalplus/mbppplus
+  validation_date: "2026-12-23"
+backend_args:
+  apply_chat_template: true
+  num_fewshot: 3
+  batch_size: 1
+  confirm_run_unsafe_code: true
+  lm_eval_include_path: tasks
+  llama_ctx: 16384
+  llama_parallel: 4
+cache:
+  sqlite_prefix: mbpp_plus_full_chat
+reports:
+  token_stats: true
+sanity:
+  min_p10_chars: 1

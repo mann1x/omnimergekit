@@ -41,6 +41,17 @@ def _extract_code(resp: str) -> str:
     return body
 
 
+def pass_at_1_plus(references, predictions) -> float:
+    """MBPP+ scoring: the evalplus test program runs hundreds of inputs per problem, so the code_eval
+    default 3 s timeout kills correct answers (the HE+ scorer limit is 30 s for the same reason)."""
+    from lm_eval.tasks.mbpp.utils import pass_at_k
+    if isinstance(references, str):
+        references = [references]
+    if isinstance(predictions[0], str):
+        predictions = [[p] for p in predictions]
+    return pass_at_k.compute(references=references, predictions=predictions, k=[1], timeout=30.0)[0]["pass@1"]
+
+
 def build_predictions_chat(resps, docs):
     """Filter for chat-completions MBPP.
 
