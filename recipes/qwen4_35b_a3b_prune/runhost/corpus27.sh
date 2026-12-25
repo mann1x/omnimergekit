@@ -15,7 +15,11 @@ export CO_PORT_BASE=8340 CO_ARM=qwen4-27b-coder-bf16-vllm-onpolicy CO_EP=qwen4-2
 if [ "${CORPUS_TAG:-}" = razor ]; then
   export CO_DIR=$D/onpolicy_27b_razor CO_P2_DIR=$D/onpolicy_27b_razor_p2 KEY_PREFIX=bm926r-p2
   export CORPUS_OUT=$D/corpus_27b_razor P2_SINCE=2026-12-18T02:00:00Z CORPUS_TITLE="corpus_27b_razor (Razor map)"
+elif [ "${CORPUS_TAG:-}" = cpmath ]; then
+  # bm-926 pass 2 (owner 2026-12-25): competitive-programming + math tier, same teacher/sampler/servers, own dirs.
+  export CO_DIR=$D/onpolicy_27b_cpmath CO_P2_DIR=$D/onpolicy_27b_cpmath_p2 KEY_PREFIX=bm926cm
+  export CORPUS_OUT=$D/corpus_27b_cpmath CORPUS_TITLE="corpus_27b_cpmath (cp + math tier)"
 elif [ -n "${CORPUS_TAG:-}" ]; then echo "unknown CORPUS_TAG ${CORPUS_TAG}"; exit 2; fi
 export CO_WRAP="corpus27.sh "
 s=${1:?script}; shift
-case $s in servers.sh|gens.sh|gen_extra.sh|ctl.sh|p2_chain.sh|corpus_build.sh|after_corpus27.sh) exec bash "$HERE/$s" "$@";; *) echo "unknown script $s"; exit 2;; esac
+case $s in servers.sh|gens.sh|gen_extra.sh|ctl.sh|p2_chain.sh|corpus_build.sh|after_corpus27.sh|cpmath_gen.sh) exec bash "$HERE/$s" "$@";; *) echo "unknown script $s"; exit 2;; esac
